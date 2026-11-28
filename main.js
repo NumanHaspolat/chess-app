@@ -33,6 +33,7 @@ import { checkMastery, progressOf } from "./mastery.js";
 import { initHelp, setHelpPage } from "./help.js";
 import { initPopupClose } from "./popup-x.js";
 import { toast } from "./src/toast.js";
+import { initPerfMode, isLite } from "./perf-lite.js";
 import {
   initStudyReview,
   renderStudyReview,
@@ -1210,10 +1211,13 @@ function startEngineAnalysis(fen) {
   engineStopping = false;
   analysisLinesByRank.clear();
 
-  stockfishWorker.postMessage("setoption name MultiPV value 7");
+  // Performance mode: fewer lines and a lower depth keep phones and tablets responsive
+  const lite = isLite();
+  const liveDepth = settings.liveDepth || ENGINE_DEPTH_DEFAULT;
+  stockfishWorker.postMessage(`setoption name MultiPV value ${lite ? 3 : 7}`);
   stockfishWorker.postMessage(`position fen ${fen}`);
   stockfishWorker.postMessage(
-    `go depth ${settings.liveDepth || ENGINE_DEPTH_DEFAULT}`,
+    `go depth ${lite ? Math.min(liveDepth, 11) : liveDepth}`,
   );
 }
 
@@ -8569,15 +8573,15 @@ brandLink?.addEventListener("click", (event) => {
 });
 
 try {
-  initPopupClose();
+  initPerfMode();
 } catch (e) {
-  console.warn("[popup-x] init failed", e);
+  console.warn("[perf] init failed", e);
 }
 
 try {
-  initPieceTint();
+  initPopupClose();
 } catch (e) {
-  console.warn("[piece-tint] init failed", e);
+  console.warn("[popup-x] init failed", e);
 }
 
 try {

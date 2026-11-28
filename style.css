@@ -7844,3 +7844,57 @@ html {
     grid-column: 1 / -1;
   }
 }
+
+/* ===== Performance mode (html.lite): same look, far less GPU/CPU work ===== */
+
+/* 1. no shadow filter under every piece (it is re-applied on every board redraw) */
+html.lite .square .piece,
+html.lite .square:hover .piece:not(.dragging),
+html.lite .square .piece.w,
+html.lite .square .piece.b {
+  filter: none;
+  transition: none;
+}
+html.lite .drag-ghost,
+html.lite .drag-ghost.piece {
+  filter: none;
+  animation: none;
+}
+
+/* 2. no live blur behind panels, the navbar or the mobile menu */
+html.lite .navbar,
+html.lite .nav-links,
+html.lite .home-card,
+html.lite .hx-card,
+html.lite .home-stat,
+html.lite .profile-stat-card,
+html.lite .profile-chart-card,
+html.lite .profile-opening-card,
+html.lite .profile-settings-card,
+html.lite .ach-card {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html.lite .navbar {
+  background: color-mix(in srgb, var(--bg) 96%, transparent);
+}
+@media (max-width: 1200px) {
+  html.lite .navbar .nav-links.open {
+    background: var(--panel);
+  }
+}
+
+/* 3. cheaper board edge: no large soft shadow + glow around it */
+html.lite .board {
+  box-shadow: 0 0 0 1px var(--panel-border);
+}
+
+/* 4. no endless decorative animation */
+html.lite .home-piece,
+html.lite .heart {
+  animation: none;
+}
+html.lite .drill-complete-card,
+html.lite .bot-result-card {
+  animation-iteration-count: 1;
+}

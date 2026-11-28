@@ -31,6 +31,7 @@ import { buildRoadmap, masteryDots } from "./roadmap.js";
 import "./card-fx.js";
 import { checkMastery, progressOf } from "./mastery.js";
 import { initHelp, setHelpPage } from "./help.js";
+import { initPopupClose } from "./popup-x.js";
 import {
   initStudyReview,
   renderStudyReview,
@@ -5717,7 +5718,18 @@ function renderLearnPanel() {
           ? " The highlighted square shows where to look."
           : " Press Hint if you need help.");
     }
-    document.getElementById("learn-explanation").textContent = text;
+    const expl = document.getElementById("learn-explanation");
+    expl.textContent = text;
+    if (trainPhase === "fix-intro") {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "inline-start";
+      b.textContent = "Start review";
+      b.addEventListener("click", () =>
+        document.getElementById("train-fix-start")?.click(),
+      );
+      expl.append(" ", b);
+    }
   } else {
     document.getElementById("learn-explanation").textContent =
       currentMove?.explanation || "Starting position. Press Next to begin.";
@@ -8554,6 +8566,17 @@ brandLink?.addEventListener("click", (event) => {
   showPage("home");
   history.replaceState(null, "", "#home");
 });
+
+try {
+  initPopupClose();
+} catch (e) {
+  console.warn("[popup-x] init failed", e);
+}
+
+try {
+} catch (e) {
+  console.warn("[piece-tint] init failed", e);
+}
 
 try {
   initHelp(() => ({ learning: !!lesson }));

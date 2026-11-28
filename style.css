@@ -6779,6 +6779,10 @@ button.menu-toggle:focus:not(:focus-visible) {
   .navbar .nav-links.open .nav-link:nth-child(7) {
     transition-delay: 0.28s;
   }
+  .navbar .nav-links.open .nav-link:nth-child(8) {
+    transition-delay: 0.32s;
+  }
+
   .navbar .nav-links .nav-link:hover {
     background: color-mix(in srgb, var(--accent) 10%, transparent);
     color: var(--text);
@@ -7729,5 +7733,114 @@ body.hp-open {
   }
   .hp-content {
     padding: 14px 16px 24px;
+  }
+}
+
+/* ✕ close button on result popups */
+/* × close button on result popups (same look as the Give feedback dialog) */
+.drill-complete-card {
+  position: relative;
+}
+.popup-x {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: 1.4rem;
+  line-height: 1;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.popup-x:hover {
+  background: none;
+  color: var(--text);
+}
+
+/* "Start review" shortcut in the Learn panel (shown while the mistakes popup is closed) */
+.inline-start {
+  margin-left: 6px;
+  padding: 3px 10px;
+  font: inherit;
+  font-weight: 700;
+  color: var(--bg);
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.inline-start:hover {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+}
+@media (max-width: 640px) {
+  .popup-x {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+/* "How Chexel works" button: same entrance as the other hero buttons, one step later */
+.home:not([hidden]) .home-actions button:nth-child(5) {
+  animation-delay: 0.9s;
+}
+
+/* Review page: wider, with a 1rem gap to the screen edges on every device */
+.rv-wrap {
+  width: calc(100% - 2rem);
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 8px 0 40px;
+}
+
+html {
+  scrollbar-gutter: stable;
+}
+
+@supports not (scrollbar-gutter: stable) {
+  html {
+    overflow-y: scroll;
+  }
+}
+
+/* ===== Puzzles + My Repertoire, two-column tablet widths (901px - 1050px) =====
+   - the Moves box is exactly as tall as the board column: it ends on the same line as the « ‹ › » buttons
+   - only the move list scrolls; the title and buttons above it stay put
+   - the panel below (Puzzle Training / My Repertoires) spans the full width */
+@media (min-width: 901px) and (max-width: 1050px) {
+  #puzzles.app > .moves-section,
+  .repertoire-layout > .repertoire-moves-section {
+    align-self: stretch;
+    height: 0; /* contributes nothing to the row height ... */
+    min-height: 100%; /* ... then fills the row, which the board column sets */
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto; /* only if the fixed parts alone are taller than the box */
+  }
+  #puzzles.app > .moves-section > *,
+  .repertoire-layout > .repertoire-moves-section > * {
+    flex: none; /* title, buttons, status stay put */
+  }
+  /* only the move list scrolls */
+  #puzzles.app .moves,
+  .repertoire-layout .moves {
+    flex: 1 1 0 !important;
+    min-height: 0;
+    height: auto !important;
+    max-height: none !important;
+    overflow-y: auto !important;
+  }
+  /* no gap under the buttons, so the Moves box ends exactly at their bottom edge */
+  #puzzles.app .board-section .mobile-board-nav,
+  .repertoire-board-section .mobile-board-nav {
+    margin-bottom: 0 !important;
+  }
+  #puzzles.app > .analysis-panel,
+  .repertoire-layout > .repertoire-management-section {
+    grid-column: 1 / -1;
   }
 }

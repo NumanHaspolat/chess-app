@@ -57,6 +57,7 @@ function intervalDays(v, progress) {
   if (!last) return 0;
   if (last.acc < 70) return 0; // shaky: do it again
   if (last.acc < 90) return 1;
+  if (last.mistakes > 0) return 1; // any mistake in the last run: see it again tomorrow
   let streak = 0;
   for (let i = h.length - 1; i >= 0 && h[i].acc >= 90; i--) streak++;
   let days = GAPS[Math.min(streak, GAPS.length) - 1];

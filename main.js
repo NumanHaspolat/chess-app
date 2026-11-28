@@ -35,6 +35,13 @@ import { initPopupClose } from "./popup-x.js";
 import { toast } from "./src/toast.js";
 import { initPerfMode, isLite } from "./perf-lite.js";
 import {
+  initPolish,
+  initMistakeNav,
+  checkStreakMilestone,
+  renderStreakWarning,
+  emptyState,
+} from "./polish.js";
+import {
   initStudyReview,
   renderStudyReview,
   renderHomeReview,
@@ -2542,6 +2549,14 @@ function renderAnalyseGamesList(items) {
     document.getElementById("analyse-games-list") ||
     document.querySelector(".analyse-games-container");
   if (gamesContainer) gamesContainer.style.display = "flex";
+
+  if (!items.length) {
+    analyseGamesListEl.innerHTML = emptyState({
+      img: "bB",
+      title: "No games found",
+      text: "Check the username and the site (Chess.com or Lichess), or upload a PGN file instead.",
+    });
+  }
 
   items.forEach((item) => {
     const btn = document.createElement("button");
@@ -5054,8 +5069,13 @@ function renderProfileProgress() {
   container.innerHTML = "";
 
   if (!openings.length) {
-    container.innerHTML =
-      '<p class="profile-empty">No opening progress yet. Start learning an opening!</p>';
+    container.innerHTML = emptyState({
+      img: "wK",
+      title: "No opening progress yet",
+      text: "Learn your first opening line and your progress, mastery and weak spots will show up here.",
+      go: "openings",
+      label: "Pick an opening",
+    });
     return;
   }
 
@@ -8547,6 +8567,14 @@ function renderHome() {
   set("home-rating-sub", s.today >= s.goal ? "Goal complete today" : "");
   renderHomeExtras();
   renderHomeReview();
+  try {
+    renderStreakWarning(s, (p) => {
+      showPage(p);
+      history.replaceState(null, "", `#${p}`);
+    });
+  } catch (e) {
+    console.warn("[polish] warn", e);
+  }
 }
 
 document.querySelectorAll("[data-go]").forEach((el) =>
@@ -8576,6 +8604,17 @@ try {
   initPerfMode();
 } catch (e) {
   console.warn("[perf] init failed", e);
+}
+
+try {
+  initPolish();
+  initMistakeNav({
+    getClasses: () => analyseMoveClasses,
+    getPly: () => analyseCurrentPly,
+    goTo: (p) => goToAnalysePly(p),
+  });
+} catch (e) {
+  console.warn("[polish] init failed", e);
 }
 
 try {
@@ -9077,6 +9116,11 @@ function renderDaily() {
   const percent = Math.min(100, Math.round((s.today / s.goal) * 100));
   const done = s.today >= s.goal;
   if (done) track("daily", { streak: s.streak });
+  try {
+    checkStreakMilestone(s);
+  } catch (e) {
+    console.warn("[polish] milestone", e);
+  }
 
   const setT = (id, v) => {
     const el = document.getElementById(id);

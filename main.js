@@ -31,7 +31,9 @@ import { buildRoadmap, masteryDots } from "./roadmap.js";
 import "./card-fx.js";
 import { checkMastery, progressOf } from "./mastery.js";
 import { initHelp, setHelpPage } from "./help.js";
+import { initPieceTint } from "./piece-tint.js";
 import { initPopupClose } from "./popup-x.js";
+import { toast } from "./src/toast.js";
 import {
   initStudyReview,
   renderStudyReview,
@@ -8574,6 +8576,7 @@ try {
 }
 
 try {
+  initPieceTint();
 } catch (e) {
   console.warn("[piece-tint] init failed", e);
 }
@@ -9197,11 +9200,32 @@ if (
   "serviceWorker" in navigator &&
   ["https:", "http:"].includes(location.protocol)
 ) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js").catch((err) => {
-      console.warn("Service worker registration failed:", err);
+  if (["localhost", "127.0.0.1"].includes(location.hostname)) {
+    // Development: never keep a service worker or its cache, so Live Server always
+    // shows the newest files. (Test offline/PWA behaviour on the deployed site.)
+    navigator.serviceWorker
+      .getRegistrations()
+      .then((regs) => regs.forEach((r) => r.unregister()));
+    if (window.caches)
+      caches.keys().then((keys) => keys.forEach((k) => caches.delete(k)));
+  } else {
+    const hadController = !!navigator.serviceWorker.controller;
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("./sw.js").catch((err) => {
+        console.warn("Service worker registration failed:", err);
+      });
     });
-  });
+    // A new version took over: tell the player (a reload gets the new files)
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!hadController) return; // first install, nothing was replaced
+      toast({
+        title: "Chexel updated",
+        text: "Reload the page to get the latest version.",
+        kind: "badge",
+        icon: "↻",
+      });
+    });
+  }
 }
 
 {

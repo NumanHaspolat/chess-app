@@ -572,7 +572,7 @@ function renderRepertoireBoard(animate = true) {
     }
   }
 
-  repBoardEl.innerHTML = "";
+  const __out = patchTarget(repBoardEl);
 
   for (let row = 0; row < 8; row++) {
     for (let col = 0; col < 8; col++) {
@@ -616,15 +616,16 @@ function renderRepertoireBoard(animate = true) {
 
       const piece = displayGame.get(squareName);
       if (piece) {
-        square.appendChild(createPieceEl(piece.color, piece.type));
+        square.appendChild(pieceNode(piece.color, piece.type));
       }
 
       if (col === 0) addCoord(square, "rank", squareName[1]);
       if (row === 7) addCoord(square, "file", squareName[0]);
 
-      repBoardEl.appendChild(square);
+      __out.appendChild(square);
     }
   }
+  patchDone(repBoardEl, __out);
 
   if (animMove && oldPieceRect && animMove.to) {
     const toSquare = repBoardEl.querySelector(`[data-square="${animMove.to}"]`);
@@ -1378,7 +1379,7 @@ function renderBoard(animate = true) {
     if (oldPiece) oldPieceRect = oldPiece.getBoundingClientRect();
   }
 
-  boardEl.innerHTML = "";
+  const __out = patchTarget(boardEl);
 
   const arrowLayer = document.createElementNS(
     "http://www.w3.org/2000/svg",
@@ -1430,14 +1431,15 @@ function renderBoard(animate = true) {
       }
 
       const piece = view.get(name);
-      if (piece) squareEl.appendChild(createPieceEl(piece.color, piece.type));
+      if (piece) squareEl.appendChild(pieceNode(piece.color, piece.type));
 
       if (col === 0) addCoord(squareEl, "rank", name[1]);
       if (row === 7) addCoord(squareEl, "file", name[0]);
 
-      boardEl.appendChild(squareEl);
+      __out.appendChild(squareEl);
     }
   }
+  patchDone(boardEl, __out);
 
   if (animMove && oldPieceRect && animMove.to) {
     const toSquare = boardEl.querySelector(`[data-square="${animMove.to}"]`);
@@ -1608,7 +1610,7 @@ function renderAnalyseBoard(animate = false) {
     if (oldPiece) oldPieceRect = oldPiece.getBoundingClientRect();
   }
 
-  analyseBoardEl.innerHTML = "";
+  const __out = patchTarget(analyseBoardEl);
 
   const playedMove = analyseGame.history({ verbose: true }).at(-1);
   const currentClass = analyseMoveClasses[analyseCurrentPly];
@@ -1643,7 +1645,7 @@ function renderAnalyseBoard(animate = false) {
       }
 
       const piece = analyseGame.get(name);
-      if (piece) squareEl.appendChild(createPieceEl(piece.color, piece.type));
+      if (piece) squareEl.appendChild(pieceNode(piece.color, piece.type));
 
       if (name === badgeSquare) {
         const badge = document.createElement("span");
@@ -1666,9 +1668,10 @@ function renderAnalyseBoard(animate = false) {
       if (col === 0) addCoord(squareEl, "rank", name[1]);
       if (row === 7) addCoord(squareEl, "file", name[0]);
 
-      analyseBoardEl.appendChild(squareEl);
+      __out.appendChild(squareEl);
     }
   }
+  patchDone(analyseBoardEl, __out);
 
   if (animate && oldPieceRect && lastMove) {
     const newPiece = analyseBoardEl.querySelector(
@@ -1694,6 +1697,68 @@ function addCoord(squareEl, type, text) {
   el.className = `coord ${type}`;
   el.textContent = text;
   squareEl.appendChild(el);
+}
+
+// ---- Board patching (phones/tablets): reuse squares that did not change instead of rebuilding all 64 ----
+const pieceTpl = new Map();
+function pieceNode(color, type) {
+  if (!isLite()) return createPieceEl(color, type);
+  const k = color + type;
+  let t = pieceTpl.get(k);
+  if (!t) {
+    t = createPieceEl(color, type);
+    pieceTpl.set(k, t);
+  }
+  const el =
+    t.complete && t.naturalWidth
+      ? t.cloneNode(false)
+      : createPieceEl(color, type);
+  el.dataset.pk = k;
+  return el;
+}
+
+function patchTarget(host) {
+  if (isLite() && host.querySelectorAll(":scope > .square").length === 64)
+    return document.createDocumentFragment();
+  host.innerHTML = "";
+  return host;
+}
+
+function squareSig(sq) {
+  let out = sq.className + "|" + sq.dataset.square;
+  for (const c of sq.children)
+    out +=
+      "|" +
+      c.className +
+      "," +
+      (c.dataset.pk || "") +
+      "," +
+      (c.dataset.cls || "") +
+      "," +
+      c.textContent;
+  return out;
+}
+
+function patchDone(host, out) {
+  if (out === host) return;
+  try {
+    for (const c of [...host.children])
+      if (!c.classList.contains("square")) c.remove();
+    const cur = [...host.children];
+    const fresh = [...out.children];
+    if (cur.length !== 64 || fresh.length !== 64) {
+      host.textContent = "";
+      host.appendChild(out);
+      return;
+    }
+    for (let i = 0; i < 64; i++) {
+      if (squareSig(cur[i]) !== squareSig(fresh[i]))
+        host.replaceChild(fresh[i], cur[i]);
+    }
+  } catch (e) {
+    host.textContent = "";
+    host.append(...out.children);
+  }
 }
 
 function renderStatus() {
@@ -3204,7 +3269,7 @@ function renderPuzzleBoard(animate = false) {
     if (oldPiece) oldPieceRect = oldPiece.getBoundingClientRect();
   }
 
-  puzzleBoardEl.innerHTML = "";
+  const __out = patchTarget(puzzleBoardEl);
 
   for (let row = 0; row < 8; row++) {
     for (let col = 0; col < 8; col++) {
@@ -3252,7 +3317,7 @@ function renderPuzzleBoard(animate = false) {
 
       const piece = displayGame.get(squareName);
       if (piece) {
-        const pieceEl = createPieceEl(piece.color, piece.type);
+        const pieceEl = pieceNode(piece.color, piece.type);
         if (!shouldAnimate) {
           pieceEl.style.transition = "none";
           pieceEl.style.transform = "none";
@@ -3263,9 +3328,10 @@ function renderPuzzleBoard(animate = false) {
       if (col === 0) addCoord(square, "rank", squareName[1]);
       if (row === 7) addCoord(square, "file", squareName[0]);
 
-      puzzleBoardEl.appendChild(square);
+      __out.appendChild(square);
     }
   }
+  patchDone(puzzleBoardEl, __out);
 
   if (shouldAnimate && animMove && oldPieceRect && animMove.to) {
     const toSquare = puzzleBoardEl.querySelector(

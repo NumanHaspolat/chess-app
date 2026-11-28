@@ -4,7 +4,13 @@
 import * as fx from "./src/fx.js";
 import { toast } from "./src/toast.js";
 
-const safe = (fn) => { try { return fn(); } catch { return undefined; } };
+const safe = (fn) => {
+  try {
+    return fn();
+  } catch {
+    return undefined;
+  }
+};
 const store = {
   get: (k) => safe(() => localStorage.getItem(k)),
   set: (k, v) => safe(() => localStorage.setItem(k, v)),
@@ -40,7 +46,10 @@ export function checkStreakMilestone(summary) {
     <span class="mc-name">You hit your daily goal ${n} days in a row.</span>
     <small>${n >= 30 ? "That is real discipline." : "Keep it going, come back tomorrow."}</small></div>
     <button type="button" class="mc-x" aria-label="Close">×</button>`;
-  const close = () => { el.classList.add("out"); setTimeout(() => el.remove(), 380); };
+  const close = () => {
+    el.classList.add("out");
+    setTimeout(() => el.remove(), 380);
+  };
   el.querySelector(".mc-x").addEventListener("click", close);
   document.body.appendChild(el);
   safe(() => fx.confetti?.({ count: n >= 30 ? 140 : 80 }));
@@ -78,7 +87,7 @@ export function renderStreakWarning(summary, go) {
 }
 
 // ------------------------------------------------------------ next / previous mistake
-const BAD = new Set(["mistake", "blunder"]);
+const BAD = new Set(["inaccuracy", "mistake", "blunder"]);
 
 // api: { getClasses(): string[], getPly(): number, goTo(ply): void }
 export function initMistakeNav(api) {
@@ -96,7 +105,11 @@ export function initMistakeNav(api) {
   };
   const prev = mk("analyse-btn-prev-mistake", "Prev mistake");
   const next = mk("analyse-btn-next-mistake", "Next mistake");
-  row.after(Object.assign(document.createElement("div"), { className: "buttons analyse-mistake-buttons" }));
+  row.after(
+    Object.assign(document.createElement("div"), {
+      className: "buttons analyse-mistake-buttons",
+    }),
+  );
   const wrap = row.nextElementSibling;
   wrap.append(prev, next);
 
@@ -111,12 +124,19 @@ export function initMistakeNav(api) {
   const go = (dir) => {
     const classes = api.getClasses() || [];
     if (!classes.some(Boolean)) {
-      toast({ title: "Run the game review first", text: "Mistakes show up once the analysis has finished.", kind: "info" });
+      toast({
+        title: "Run the game review first",
+        text: "Inaccuracies, mistakes and blunders show up once the analysis has finished.",
+        kind: "info",
+      });
       return;
     }
     const p = find(dir);
     if (p == null) {
-      toast({ title: dir > 0 ? "No more mistakes" : "No earlier mistakes", kind: "info" });
+      toast({
+        title: dir > 0 ? "No more mistakes" : "No earlier mistakes",
+        kind: "info",
+      });
       return;
     }
     api.goTo(p);

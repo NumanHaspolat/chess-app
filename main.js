@@ -31,7 +31,6 @@ import { buildRoadmap, masteryDots } from "./roadmap.js";
 import "./card-fx.js";
 import { checkMastery, progressOf } from "./mastery.js";
 import { initHelp, setHelpPage } from "./help.js";
-import { initPieceTint } from "./piece-tint.js";
 import { initPopupClose } from "./popup-x.js";
 import { toast } from "./src/toast.js";
 import {

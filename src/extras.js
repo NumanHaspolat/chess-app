@@ -295,7 +295,14 @@ const KONAMI = [
   "b",
   "a",
 ];
-const WORDS = { magnus: "magnus", checkmate: "mate", mate: "mate" };
+const WORDS = {
+  magnus: "magnus",
+  checkmate: "mate",
+  mate: "mate",
+  tal: "tal",
+};
+// short words only count when typed on their own (so "metal" or "total" don't trigger them)
+const STANDALONE = new Set(["tal"]);
 
 function initEggs() {
   let kpos = 0;
@@ -320,7 +327,13 @@ function initEggs() {
     if (e.key.length === 1) {
       typed = (typed + k).slice(-12);
       for (const [w, id] of Object.entries(WORDS))
-        if (typed.endsWith(w)) track("egg", { id });
+        if (
+          typed.endsWith(w) &&
+          (!STANDALONE.has(w) ||
+            typed.length === w.length ||
+            !/[a-z]/.test(typed[typed.length - w.length - 1]))
+        )
+          track("egg", { id });
     }
   });
 

@@ -7,6 +7,7 @@
 // Only players who sign in AND press Join appear. Real name and e-mail are never stored here.
 // UI: a card on the home page (top 5 + your rank), a button on the Puzzles page, and a full list (top 50) in a dialog.
 import { onCloudChange } from "./src/cloud.js";
+import { track } from "./src/progress.js";
 import {
   initializeApp,
   getApps,
@@ -308,6 +309,42 @@ async function leave() {
   refreshAll();
 }
 
+// ------------------------------------------------------------ achievements
+// Tell the achievement system about the best rank seen (only reports improvements).
+let bestNoted = Infinity;
+function noteRank(rank) {
+  const r = Number(rank);
+  if (!Number.isFinite(r) || r < 1 || r >= bestNoted) return;
+  bestNoted = r;
+  try {
+    track("rank", { rank: r });
+  } catch {}
+}
+// Secret: polish the trophy (7 quick clicks on a leaderboard trophy icon).
+let trophyClicks = [];
+document.addEventListener("click", (e) => {
+  const trophy = e.target.closest?.(".lb-trophy");
+  if (!trophy) return;
+  // small hop, like the pieces on the home page
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+    trophy.animate(
+      [
+        { transform: "translateY(0) scale(1)" },
+        { transform: "translateY(-8px) scale(1.12) rotate(-5deg)" },
+        { transform: "translateY(0) scale(1)" },
+      ],
+      { duration: 320, easing: "cubic-bezier(.2,.9,.3,1.3)" },
+    );
+  const now = Date.now();
+  trophyClicks = trophyClicks.filter((t) => now - t < 3000).concat(now);
+  if (trophyClicks.length >= 7) {
+    trophyClicks = [];
+    try {
+      track("egg", { id: "trophy" });
+    } catch {}
+  }
+});
+
 // ------------------------------------------------------------ small view helpers
 function avatar(row) {
   const ini = esc((row.name || "?").trim().charAt(0).toUpperCase());
@@ -440,6 +477,7 @@ async function myRankHtml(rows) {
       : idx > 0 && rows
         ? Math.min(100, (mine.rating / rows[idx - 1].rating) * 100)
         : 0;
+  noteRank(rank);
   return `<div class="lb-me" style="--w:${progress.toFixed(1)}%"><span class="lb-myrank">#${rank}</span>${avatar(mine)}
     <span class="lb-who"><span class="lb-name">${esc(mine.name)} <em>you</em></span><span class="lb-meta">${esc(hintFor(rows, idx) || metaText(mine))}</span></span><strong class="lb-score">${mine.rating}</strong><i class="lb-prog"></i></div>`;
 }
@@ -465,6 +503,7 @@ async function renderHomeCard() {
     const rows = (await fetchTop(HOME_N)).slice(0, HOME_N);
     const inTop = me && rows.some((r) => r.uid === me.uid);
     const idx = me ? rows.findIndex((r) => r.uid === me.uid) : -1;
+    if (idx >= 0) noteRank(idx + 1);
     const hint = inTop ? hintFor(rows, idx) : "";
     const max = rows[0]?.rating || 1;
     host.innerHTML = `<div class="lb-card-head"><span class="lb-trophy">${TROPHY}</span><div class="lb-head-text"><h3>Puzzle leaderboard</h3><p class="lb-tag">Ranked by puzzle rating</p></div>
@@ -510,6 +549,7 @@ function updatePuzzleBtn() {
   }
   fetchRank(mine.rating)
     .then((r) => {
+      noteRank(r);
       sub.textContent = `You are #${r} · see top players`;
     })
     .catch(() => {});

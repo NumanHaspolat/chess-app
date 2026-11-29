@@ -8877,3 +8877,19 @@ html.lite .bot-result-card {
 .lb-open-btn:hover .lb-open-go {
   transform: translateX(3px);
 }
+
+/* Leaderboard header: title text is not selectable, trophy is a tappable toy */
+.lb-card-head .lb-head-text,
+.lb-card-head h3,
+.lb-tag,
+.lb-open-text {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.lb-trophy {
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}

@@ -59,6 +59,7 @@ function blank() {
       botBlackWins: 0,
       botFast: 0,
       botDraws: 0,
+      lbBest: 0,
     },
     seen: [],
     days: {},
@@ -71,7 +72,14 @@ function load() {
     const s = JSON.parse(localStorage.getItem(KEY));
     if (s && typeof s === "object") {
       const b = blank();
-      return { ...b, ...s, c: { ...b.c, ...(s.c || {}) } };
+      const out = { ...b, ...s, c: { ...b.c, ...(s.c || {}) } };
+      // drop badges that no longer exist (e.g. removed eggs), wherever they came
+      // from (localStorage or cloud sync), so totals like "Collector" stay right
+      const known = new Set(BADGES.map((x) => x.id));
+      out.badges = Object.fromEntries(
+        Object.entries(out.badges || {}).filter(([id]) => known.has(id)),
+      );
+      return out;
     }
   } catch {}
   return blank();
@@ -368,6 +376,26 @@ ladder(
   "Checkmates",
 );
 
+// ---- Leaderboard (the best rank ever reached is stored in c.lbBest)
+[
+  [100000, "On the Board", "Appear on the puzzle leaderboard"],
+  [50, "Rising Contender", "Reach the top 50 of the leaderboard"],
+  [10, "Top Ten", "Reach the top 10 of the leaderboard"],
+  [3, "Podium Finish", "Reach the top 3 of the leaderboard"],
+  [1, "Number One", "Reach #1 on the leaderboard"],
+].forEach(([n, name, desc], i) =>
+  BADGES.push({
+    id: `lb-${n}`,
+    series: "Leaderboard",
+    tier: i,
+    cat: "puzzle",
+    glyph: "♔",
+    name,
+    desc,
+    progress: (s) => [s.c.lbBest && s.c.lbBest <= n ? 1 : 0, 1],
+  }),
+);
+
 // ---- Levels
 [5, 10, 20, 30, 50].forEach((n, i, arr) =>
   BADGES.push({
@@ -483,12 +511,12 @@ ladder(
   (s) => Object.keys(s.badges).length,
 );
 
-function egg(id, glyph, name, desc, hidden = true) {
+function egg(id, glyph, name, desc, hidden = true, cat = null) {
   BADGES.push({
     id: `egg-${id}`,
     series: name,
     tier: 0,
-    cat: hidden ? "secret" : "level",
+    cat: cat || (hidden ? "secret" : "level"),
     glyph,
     name,
     desc,
@@ -506,6 +534,7 @@ egg(
 );
 egg("cloud", "☁", "Cloud Nine", "Sign in to sync your progress", false);
 egg("safe", "⛨", "Better Safe", "Export a backup of your data", false);
+egg("feedback", "✉", "Voice Heard", "Send feedback to the developer", false);
 // secrets
 egg("heart", "♥", "Spread the Love", "Click the heart in the footer", false);
 egg("konami", "↑", "Old School", "Enter a famous cheat code");
@@ -523,6 +552,20 @@ egg(
   "Type the name of the World Champion who retired the crown",
 );
 egg("mate", "✓", "Say It Out Loud", "Announce the end of the game");
+egg(
+  "trophy",
+  "✦",
+  "Shiny Trophy",
+  "Give the trophy on the leaderboard a really good polish",
+);
+egg(
+  "tal",
+  "!!",
+  "Brilliant King",
+  "Type the name of the Magician from Riga",
+  true,
+  "brilliant", // same blue as the Brilliant Moves card
+);
 egg("blackcat", "☾", "Black Cat", "Open Chexel on Friday the 13th");
 egg(
   "chessday",
@@ -705,6 +748,13 @@ function handle(event, d) {
       s.visitedBefore = true;
       break;
     }
+    case "rank": {
+      // reported by leaderboard.js; only the best rank ever reached counts
+      const r = Math.floor(Number(d.rank) || 0);
+      if (r < 1 || (s.c.lbBest && r >= s.c.lbBest)) return;
+      s.c.lbBest = r;
+      break;
+    }
     case "egg":
       if (!d.id || s.c[`e_${d.id}`]) return;
       s.c[`e_${d.id}`] = 1;
@@ -835,7 +885,7 @@ export function renderAchievements() {
     const last = got[got.length - 1];
     const complete = !next;
     const card = document.createElement("div");
-    card.className = `ach-card cat-${tiers[0].cat}${got.length ? " got" : ""}${complete ? " complete" : ""}`;
+    card.className = `ach-card cat-${tiers[0].hidden && !got.length ? "secret" : tiers[0].cat}${got.length ? " got" : ""}${complete ? " complete" : ""}`;
 
     let body = "";
     if (next) {

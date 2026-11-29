@@ -11,6 +11,7 @@ import {
   serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { track } from "./src/progress.js";
 
 const FALLBACK_EMAIL = ""; // optional: your address, used if Firebase is not reachable
 const MAX = 1000;
@@ -200,6 +201,7 @@ function init() {
       try {
         localStorage.setItem("chexel-feedback-last", String(Date.now()));
       } catch {}
+      track("egg", { id: "feedback" }); // one achievement, unlocked by the first feedback
       ta.value = "";
       count.textContent = `0 / ${MAX}`;
       $(".fb-form").hidden = true;

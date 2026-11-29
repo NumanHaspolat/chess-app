@@ -43,6 +43,7 @@ const firebaseConfig = {
   appId: "1:805045246482:web:07e8fb1fb42b65026256cb",
 };
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@.]{2,}$/;
 const NAME_RE = /^[A-Za-z0-9_]{3,16}$/;
 const MIN_R = 400,
   MAX_R = 3500,
@@ -123,16 +124,47 @@ async function loadMine() {
   }
 }
 
+let nickLoadFailed = false;
 async function loadNick() {
   nick = null;
+  nickLoadFailed = false;
   if (!me) return;
   try {
     const s = await getDoc(doc(db, "users", me.uid, "meta", "profile"));
     nick = s.exists() ? s.data().name || null : null;
   } catch {
     nick = null;
+    nickLoadFailed = true; // offline / error: do not force the name form
   }
   if (!nick && mine?.name) nick = mine.name;
+}
+
+// ------------------------------------------------------------ show the chosen name in the profile
+// The profile must show the name the player chose, never the one that comes from the e-mail / Google.
+function applyNickToProfile() {
+  if (!me || !nick) return;
+  const nameEl = document.getElementById("account-name");
+  if (nameEl && nameEl.textContent !== nick) nameEl.textContent = nick;
+  const av = document.getElementById("account-avatar");
+  if (
+    av &&
+    !av.querySelector("img") &&
+    av.textContent !== nick[0].toUpperCase()
+  )
+    av.textContent = nick[0].toUpperCase();
+}
+let profileObserver = null;
+function watchProfile() {
+  if (profileObserver) return;
+  const nameEl = document.getElementById("account-name");
+  if (!nameEl) return;
+  // account-ui.js may rewrite the name (from Google / e-mail): put the chosen one back.
+  profileObserver = new MutationObserver(() => applyNickToProfile());
+  profileObserver.observe(nameEl, {
+    childList: true,
+    characterData: true,
+    subtree: true,
+  });
 }
 
 async function saveNick(nameRaw) {
@@ -167,6 +199,7 @@ async function saveNick(nameRaw) {
   try {
     await updateProfile(me, { displayName: name });
   } catch {}
+  applyNickToProfile();
 }
 
 // ------------------------------------------------------------ pushing the score
@@ -353,7 +386,10 @@ function mountPuzzleButton() {
 
 // ------------------------------------------------------------ dialog
 let modal = null;
-function closeModal() {
+// While a signed-in player has no name yet, the name window cannot be dismissed.
+const nameRequired = () => !!(me && !nick && !nickLoadFailed);
+function closeModal(force = false) {
+  if (!force && nameRequired() && modal?.querySelector(".lb-form")) return;
   modal?.remove();
   modal = null;
 }
@@ -369,7 +405,7 @@ function ensureModal() {
   modal.addEventListener("click", (e) => {
     if (e.target === modal) closeModal();
   });
-  modal.querySelector(".lb-x").addEventListener("click", closeModal);
+  modal.querySelector(".lb-x").addEventListener("click", () => closeModal());
   modal.addEventListener("click", onClick);
   return modal;
 }
@@ -405,6 +441,8 @@ function showNickForm({ then = null, skippable = true } = {}) {
       <div class="lb-actions">${skippable ? '<button type="button" class="lb-btn ghost" data-lb="skip">Not now</button>' : ""}
       <button type="submit" class="lb-btn">Save</button></div>
     </form>`;
+  const xBtn = m.querySelector(".lb-x");
+  if (xBtn) xBtn.style.display = skippable ? "" : "none";
   const form = m.querySelector(".lb-form");
   const input = form.querySelector("input");
   const err = form.querySelector(".lb-err");
@@ -420,7 +458,7 @@ function showNickForm({ then = null, skippable = true } = {}) {
         await join();
         await openList();
       } else {
-        closeModal();
+        closeModal(true);
         refreshAll();
       }
     } catch (ex) {
@@ -480,18 +518,16 @@ export function refreshLeaderboard() {
   renderHomeCard();
 }
 
-// ------------------------------------------------------------ name field in the sign-up window
-// "Create account" first reveals a name field. The second press checks the name and creates the account.
+// ------------------------------------------------------------ name step of "Create account"
+// Pressing "Create account" closes the sign-in window and opens the same "Choose your name" window.
+// After a valid, free name the account is created with the e-mail and password already typed.
+let awaitingSignup = false;
 function initSignupName() {
   const btn = document.getElementById("account-signup");
   const email = document.getElementById("account-email");
-  if (!btn || !email || document.getElementById("account-nickname")) return;
-  const wrap = document.createElement("div");
-  wrap.id = "account-nick-wrap";
-  wrap.hidden = true;
-  wrap.innerHTML = `<input id="account-nickname" maxlength="16" autocomplete="off" placeholder="Choose a name (3-16 letters, numbers, _)" />`;
-  email.before(wrap);
-  const input = wrap.querySelector("input");
+  const pass = document.getElementById("account-password");
+  if (!btn || !email || btn.dataset.lbNameStep) return;
+  btn.dataset.lbNameStep = "1";
   const msg = document.getElementById("account-message");
   const say = (t, st = "error") => {
     if (msg) {
@@ -499,6 +535,7 @@ function initSignupName() {
       msg.dataset.state = st;
     }
   };
+  const accountModal = () => document.getElementById("account-modal");
   const setPend = (v) => {
     try {
       sessionStorage.setItem(PEND_KEY, v);
@@ -506,60 +543,116 @@ function initSignupName() {
   };
   let bypass = false;
 
-  btn.addEventListener(
-    "click",
-    async (e) => {
-      if (bypass) {
-        bypass = false;
-        return;
-      } // let the normal sign-up run
-      e.stopImmediatePropagation();
-      if (wrap.hidden) {
-        wrap.hidden = false;
-        input.focus();
-        say("Choose your name, then press Create account again.", "signed-out");
-        return;
-      }
+  function reopenAccount(text) {
+    closeModal(true);
+    const m = accountModal();
+    if (m) m.hidden = false;
+    if (text) say(text);
+  }
+
+  function showSignupName() {
+    const m = ensureModal();
+    const xBtn = m.querySelector(".lb-x");
+    if (xBtn) xBtn.style.display = "none";
+    m.querySelector(".lb-body").innerHTML = `<h2>Choose your name</h2>
+      <p class="lb-sub">This is the name other players see. It is unique, 3 to 16 letters, numbers or underscores. Your real name and e-mail stay private.</p>
+      <form class="lb-form" novalidate>
+        <label for="lb-name">Name</label>
+        <input id="lb-name" maxlength="16" autocomplete="off" placeholder="e.g. Numan_TR" />
+        <div class="lb-err" role="alert"></div>
+        <div class="lb-actions"><button type="button" class="lb-btn ghost" data-lb-back>Back</button>
+        <button type="submit" class="lb-btn">Create account</button></div>
+      </form>`;
+    const form = m.querySelector(".lb-form");
+    const input = form.querySelector("input");
+    const err = form.querySelector(".lb-err");
+    input.focus();
+    form
+      .querySelector("[data-lb-back]")
+      .addEventListener("click", () => reopenAccount(""));
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      err.textContent = "";
       const name = input.value.trim();
       if (!NAME_RE.test(name)) {
-        say("Use 3 to 16 letters, numbers or underscores.");
-        input.focus();
+        err.textContent = "Use 3 to 16 letters, numbers or underscores.";
         return;
       }
+      const sbtn = form.querySelector("[type=submit]");
+      sbtn.disabled = true;
       try {
         ensure();
         const taken = await getDoc(doc(db, "usernames", name.toLowerCase()));
         if (taken.exists()) {
-          say("That name is taken. Try another one.");
-          input.focus();
+          err.textContent = "That name is taken. Try another one.";
+          sbtn.disabled = false;
           return;
         }
       } catch {
         /* offline: the check is repeated after sign-up */
       }
       setPend(name);
+      awaitingSignup = true;
+      closeModal(true);
       bypass = true;
-      btn.click();
-    },
-    true,
-  );
+      btn.click(); // creates the account with the typed e-mail and password
+    });
+  }
 
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      btn.click();
-    }
-  });
-
-  // Google: use the typed name if there is a valid one, otherwise it is asked right after sign-in.
-  document.getElementById("account-google")?.addEventListener(
+  btn.addEventListener(
     "click",
-    () => {
-      const name = input.value.trim();
-      if (!wrap.hidden && NAME_RE.test(name)) setPend(name);
+    (e) => {
+      if (bypass) {
+        bypass = false;
+        return;
+      } // let the normal sign-up run
+      e.stopImmediatePropagation();
+      const em = email.value.trim();
+      if (!em) {
+        say("Enter your e-mail address.");
+        email.focus();
+        return;
+      }
+      if (!EMAIL_RE.test(em) || em.length > 254) {
+        say(
+          "That e-mail address does not look right. Example: name@example.com",
+        );
+        email.focus();
+        return;
+      }
+      if (!pass?.value) {
+        say("Enter a password.");
+        pass?.focus();
+        return;
+      }
+      if (pass.value.length < 6) {
+        say("Password must be at least 6 characters.");
+        return;
+      }
+      const m = accountModal();
+      if (m) m.hidden = true;
+      showSignupName();
     },
     true,
   );
+
+  // If creating the account fails (e-mail already used, ...), go back to the sign-in window with the reason.
+  try {
+    onCloudChange((st) => {
+      if (!awaitingSignup) return;
+      if (st.state === "error") {
+        awaitingSignup = false;
+        try {
+          sessionStorage.removeItem(PEND_KEY);
+        } catch {}
+        reopenAccount(st.message || "Could not create the account.");
+      } else if (st.state === "synced" || st.state === "syncing") {
+        awaitingSignup = false;
+      }
+    });
+  } catch {}
+
+  // Google: ask for the name right after sign-in (see onAuthStateChanged below).
 }
 
 // ------------------------------------------------------------ init
@@ -587,6 +680,14 @@ export function initLeaderboard(opts = {}) {
       if (mine) lbPush();
       refreshAll();
       if (!me) return;
+      watchProfile();
+      // keep the account's display name equal to the chosen name
+      if (nick && me.displayName !== nick) {
+        try {
+          await updateProfile(me, { displayName: nick });
+        } catch {}
+      }
+      applyNickToProfile();
       const joining = pendingJoinAt && Date.now() - pendingJoinAt < 10 * 60_000;
       pendingJoinAt = 0;
       if (!nick) {
@@ -606,13 +707,10 @@ export function initLeaderboard(opts = {}) {
             /* taken in the meantime: ask again below */
           }
         }
-        // 2) Otherwise ask once per visit (Google sign-in, or accounts made before names existed).
-        let asked = false;
-        try {
-          asked = sessionStorage.getItem("azurite-nick-asked") === "1";
-        } catch {}
-        if (joining || !asked)
-          showNickForm({ then: joining ? "join" : null, skippable: !joining });
+        // 2) Otherwise ask (Google sign-in, or accounts made before names existed).
+        //    Every account must choose a name: it cannot be skipped.
+        if (!nickLoadFailed)
+          showNickForm({ then: joining ? "join" : null, skippable: false });
       } else {
         try {
           sessionStorage.removeItem(PEND_KEY);

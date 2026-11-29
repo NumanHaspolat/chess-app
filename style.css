@@ -8043,3 +8043,33 @@ html.lite .bot-result-card {
 .mistake-nav-btn {
   flex: 1;
 }
+
+/* Roadmap: keep the card at its normal width and scroll the steps sideways */
+#profile-opening-progress {
+  grid-template-columns: minmax(0, 1fr);
+}
+.profile-opening-card {
+  min-width: 0;
+}
+.roadmap {
+  max-width: 100%;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: var(--accent) transparent;
+  /* soft fade at both ends so it is clear there is more */
+  -webkit-mask-image: linear-gradient(
+    90deg,
+    transparent 0,
+    #000 22px,
+    #000 calc(100% - 22px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    90deg,
+    transparent 0,
+    #000 22px,
+    #000 calc(100% - 22px),
+    transparent 100%
+  );
+}

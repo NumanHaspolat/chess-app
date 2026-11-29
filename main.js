@@ -5099,6 +5099,24 @@ let openingLibrary = curatedOpening ? [curatedOpening] : [];
 let lesson = null;
 let savedPlayState = null;
 
+// All lines of an opening (from the library), each with its saved progress or an empty stub.
+function openingRoadVars(opening) {
+  const variations = Object.values(opening.variations || {});
+  const lib = openingLibrary.find(
+    (o) => o.id === opening.id || o.name === opening.name,
+  );
+  if (!lib?.variations?.length) return variations;
+  return lib.variations.map(
+    (lv) =>
+      opening.variations?.[lv.id || lv.name] ||
+      variations.find((v) => v.id === lv.id || v.name === lv.name) || {
+        id: lv.id,
+        name: lv.name,
+        progress: 0,
+      },
+  );
+}
+
 function renderProfileProgress() {
   renderPuzzleProfile();
 
@@ -5147,12 +5165,14 @@ function renderProfileProgress() {
 
   openings.forEach((opening) => {
     const variations = Object.values(opening.variations);
-    const openingPercent = variations.length
+    // Every line of the opening counts, including the ones not started yet (0%).
+    const roadVars = openingRoadVars(opening);
+    const openingPercent = roadVars.length
       ? Math.round(
-          variations.reduce(
+          roadVars.reduce(
             (sum, variation) => sum + getVariationProgress(variation),
             0,
-          ) / variations.length,
+          ) / roadVars.length,
         )
       : 0;
 
@@ -5179,9 +5199,9 @@ function renderProfileProgress() {
 
     track.appendChild(fill);
     card.append(header, track);
-    if (variations.length > 1)
+    if (roadVars.length > 1)
       card.appendChild(
-        buildRoadmap(variations, getVariationProgress, (i, v) =>
+        buildRoadmap(roadVars, getVariationProgress, (i, v) =>
           learnFromRoadmap(opening, v),
         ),
       );
@@ -8944,6 +8964,9 @@ async function initCuratedOpenings() {
 
     curatedOpening = openingLibrary[0] || null;
     renderOpenings();
+    try {
+      renderProfileProgress();
+    } catch {}
   } catch (error) {
     console.error("Could not load openings:", error);
   }

@@ -37,6 +37,7 @@ const firebaseConfig = {
 };
 
 const META_KEY = "azurite-sync-meta"; // { key: lastLocalWriteMs } (never synced)
+const OWNER_KEY = "azurite-sync-owner"; // uid whose data is on this device (never synced: the key contains "sync")
 const MAX_VALUE = 900_000; // Firestore documents are limited to 1 MB
 
 export function isSyncKey(key) {
@@ -75,6 +76,20 @@ function touch(key) {
   const meta = readMeta();
   meta[key] = Date.now();
   writeMeta(meta);
+}
+
+// Removes this device's copy of the account data (used on sign-out, or when another account signs in).
+// Uses the raw storage calls so nothing is marked "changed" and nothing is uploaded.
+function wipeLocal() {
+  const keys = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k && isSyncKey(k)) keys.push(k);
+  }
+  keys.forEach((k) => rawRemove.call(localStorage, k));
+  rawRemove.call(localStorage, META_KEY);
+  rawRemove.call(localStorage, OWNER_KEY);
+  dirty.clear();
 }
 
 function setStatus(state, message = "") {
@@ -253,7 +268,17 @@ export async function resetPassword(email) {
 }
 export async function logOut() {
   await pushDirty();
+  // Only throw the local copy away when it is safely in the account.
+  if (
+    dirty.size &&
+    !confirm(
+      "Some of your latest progress could not be saved to your account. Sign out anyway and lose it?",
+    )
+  )
+    return;
   await signOut(auth);
+  wipeLocal();
+  location.reload(); // start again from a clean, signed-out state
 }
 export const currentUser = () => user;
 
@@ -269,8 +294,13 @@ export function initCloud() {
   hookStorage();
   onAuthStateChanged(auth, (u) => {
     user = u;
-    if (u) fullSync();
-    else setStatus("signed-out", "");
+    if (u) {
+      // Data left on this device by a different account must never mix into this one.
+      const owner = rawGet.call(localStorage, OWNER_KEY);
+      if (owner && owner !== u.uid) wipeLocal();
+      rawSet.call(localStorage, OWNER_KEY, u.uid);
+      fullSync();
+    } else setStatus("signed-out", "");
   });
   window.addEventListener("online", () => {
     if (user) pushDirty();

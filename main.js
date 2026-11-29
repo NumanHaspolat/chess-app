@@ -41,6 +41,7 @@ import {
   renderStreakWarning,
   emptyState,
 } from "./polish.js";
+import { initLeaderboard, lbPush, refreshLeaderboard } from "./leaderboard.js";
 import {
   initStudyReview,
   renderStudyReview,
@@ -7699,6 +7700,9 @@ function recordPuzzleStats(won, usedHint, ratingChange = 0) {
   }
 
   savePuzzleStats();
+  try {
+    lbPush();
+  } catch {}
 
   const startedAt = currentPuzzle?.startedAt;
   puzzleLog.unshift({
@@ -8654,6 +8658,9 @@ function renderHome() {
   renderHomeExtras();
   renderHomeReview();
   try {
+    refreshLeaderboard();
+  } catch {}
+  try {
     renderStreakWarning(s, (p) => {
       showPage(p);
       history.replaceState(null, "", `#${p}`);
@@ -8701,6 +8708,15 @@ try {
   });
 } catch (e) {
   console.warn("[polish] init failed", e);
+}
+
+try {
+  initLeaderboard({
+    getRating: () => puzzleRating,
+    getSolved: () => puzzleStats?.solved || 0,
+  });
+} catch (e) {
+  console.warn("[leaderboard] init failed", e);
 }
 
 try {

@@ -1,0 +1,626 @@
+// Puzzle leaderboard (Firebase Auth + Firestore). Ranked by puzzle rating.
+//
+// Data (public read, owner write; see firestore.rules):
+//   leaderboard/{uid}        { name, nameLower, photo, rating, solved, t }
+//   usernames/{nameLower}    { uid, t }      (makes nicknames unique)
+// The nickname is asked once after sign-in / sign-up (users/{uid}/meta/profile) and reserved in usernames/.
+// Only players who sign in AND press Join appear. Real name and e-mail are never stored here.
+// UI: a card on the home page (top 5 + your rank), a button on the Puzzles page, and a full list (top 50) in a dialog.
+import { onCloudChange } from "./src/cloud.js";
+import {
+  initializeApp,
+  getApps,
+  getApp,
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {
+  getAuth,
+  onAuthStateChanged,
+  updateProfile,
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import {
+  getFirestore,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  orderBy,
+  limit,
+  where,
+  getCountFromServer,
+  writeBatch,
+  updateDoc,
+  serverTimestamp,
+  setDoc,
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyA6_DciBK8zMr55PY2O0jHtuEumcf-TDj4",
+  authDomain: "chess-numan.firebaseapp.com",
+  projectId: "chess-numan",
+  storageBucket: "chess-numan.firebasestorage.app",
+  messagingSenderId: "805045246482",
+  appId: "1:805045246482:web:07e8fb1fb42b65026256cb",
+};
+
+const NAME_RE = /^[A-Za-z0-9_]{3,16}$/;
+const MIN_R = 400,
+  MAX_R = 3500,
+  STEP = 300;
+const TTL = 60_000;
+
+let db = null,
+  auth = null,
+  me = null,
+  mine = null,
+  nick = null;
+let getRating = () => 1500,
+  getSolved = () => 0;
+const PEND_KEY = "azurite-pending-nick";
+let cloudState = "";
+let cache = { t: 0, rows: null };
+let rankCache = { t: 0, rating: null, rank: null };
+
+const esc = (s) =>
+  String(s ?? "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+const clampR = (r) =>
+  Math.max(MIN_R, Math.min(MAX_R, Math.round(Number(r) || 1500)));
+
+function ensure() {
+  if (db) return;
+  const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+  db = getFirestore(app);
+  auth = getAuth(app);
+}
+
+// ------------------------------------------------------------ data
+async function fetchTop(n) {
+  if (
+    cache.rows &&
+    Date.now() - cache.t < TTL &&
+    cache.rows.length >= Math.min(n, 5)
+  )
+    return cache.rows;
+  const snap = await getDocs(
+    query(collection(db, "leaderboard"), orderBy("rating", "desc"), limit(50)),
+  );
+  cache = {
+    t: Date.now(),
+    rows: snap.docs.map((d) => ({ uid: d.id, ...d.data() })),
+  };
+  return cache.rows;
+}
+
+async function fetchRank(rating) {
+  if (rankCache.rating === rating && Date.now() - rankCache.t < TTL)
+    return rankCache.rank;
+  const c = await getCountFromServer(
+    query(collection(db, "leaderboard"), where("rating", ">", rating)),
+  );
+  rankCache = { t: Date.now(), rating, rank: c.data().count + 1 };
+  return rankCache.rank;
+}
+
+function invalidate() {
+  cache = { t: 0, rows: null };
+  rankCache = { t: 0, rating: null, rank: null };
+}
+
+async function loadMine() {
+  mine = null;
+  if (!me) return;
+  try {
+    const s = await getDoc(doc(db, "leaderboard", me.uid));
+    mine = s.exists() ? s.data() : null;
+  } catch {
+    mine = null;
+  }
+}
+
+async function loadNick() {
+  nick = null;
+  if (!me) return;
+  try {
+    const s = await getDoc(doc(db, "users", me.uid, "meta", "profile"));
+    nick = s.exists() ? s.data().name || null : null;
+  } catch {
+    nick = null;
+  }
+  if (!nick && mine?.name) nick = mine.name;
+}
+
+async function saveNick(nameRaw) {
+  const name = nameRaw.trim();
+  if (!NAME_RE.test(name))
+    throw new Error("Use 3 to 16 letters, numbers or underscores.");
+  const lower = name.toLowerCase();
+  const taken = await getDoc(doc(db, "usernames", lower));
+  const mineAlready = taken.exists() && taken.data().uid === me.uid;
+  if (taken.exists() && !mineAlready)
+    throw new Error("That name is taken. Try another one.");
+  const batch = writeBatch(db);
+  if (!mineAlready)
+    batch.set(doc(db, "usernames", lower), {
+      uid: me.uid,
+      t: serverTimestamp(),
+    });
+  batch.set(doc(db, "users", me.uid, "meta", "profile"), {
+    name,
+    t: Date.now(),
+  });
+  try {
+    await batch.commit();
+  } catch (e) {
+    throw new Error(
+      e?.code === "permission-denied"
+        ? "That name is taken or not allowed."
+        : "Could not save. Check your connection.",
+    );
+  }
+  nick = name;
+  try {
+    await updateProfile(me, { displayName: name });
+  } catch {}
+}
+
+// ------------------------------------------------------------ pushing the score
+let pushTimer = null,
+  pushing = false;
+export function lbPush() {
+  if (!mine || !me) return;
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(doPush, 4000);
+}
+
+let waitTries = 0;
+async function doPush() {
+  if (pushing || !mine || !me) return;
+  // Never push while the account data is still loading (the local rating could be stale).
+  if (cloudState !== "synced") {
+    if (cloudState !== "error" && waitTries++ < 15)
+      pushTimer = setTimeout(doPush, 3000);
+    return;
+  }
+  waitTries = 0;
+  pushing = true;
+  try {
+    const target = clampR(getRating());
+    const ref = doc(db, "leaderboard", me.uid);
+    let guard = 0;
+    while (guard++ < 20) {
+      const cur = mine.rating;
+      const next = cur + Math.max(-STEP, Math.min(STEP, target - cur));
+      const solved = Math.max(
+        mine.solved || 0,
+        Math.min(Number(getSolved()) || 0, (mine.solved || 0) + 500),
+      );
+      if (next === cur && solved === (mine.solved || 0)) break;
+      await updateDoc(ref, {
+        rating: next,
+        solved,
+        photo: me.photoURL || "",
+        t: serverTimestamp(),
+      });
+      mine = { ...mine, rating: next, solved };
+      invalidate();
+      if (next === target) break;
+      await new Promise((r) => setTimeout(r, 2600)); // rules allow one write every 2 seconds
+    }
+    refreshAll();
+  } catch (e) {
+    console.warn("[leaderboard] push failed", e?.code || e);
+  } finally {
+    pushing = false;
+  }
+}
+
+// ------------------------------------------------------------ join / leave
+async function join() {
+  if (!me || !nick) throw new Error("Choose a name first.");
+  const lower = nick.toLowerCase();
+  const batch = writeBatch(db);
+  batch.set(doc(db, "leaderboard", me.uid), {
+    name: nick,
+    nameLower: lower,
+    photo: me.photoURL || "",
+    rating: clampR(getRating()),
+    solved: Math.max(0, Number(getSolved()) || 0),
+    t: serverTimestamp(),
+  });
+  try {
+    await batch.commit();
+  } catch (e) {
+    throw new Error("Could not join. Check your connection.");
+  }
+  invalidate();
+  await loadMine();
+  refreshAll();
+}
+
+// Leaving removes the entry only. The nickname stays reserved for the account.
+async function leave() {
+  if (!mine || !me) return;
+  await writeBatch(db)
+    .delete(doc(db, "leaderboard", me.uid))
+    .commit();
+  mine = null;
+  invalidate();
+  refreshAll();
+}
+
+// ------------------------------------------------------------ small view helpers
+function avatar(row) {
+  const ini = esc((row.name || "?").trim().charAt(0).toUpperCase());
+  const hue = [...(row.name || "?")].reduce(
+    (h, c) => (h * 31 + c.charCodeAt(0)) % 360,
+    0,
+  );
+  const img =
+    row.photo && /^https:\/\//.test(row.photo)
+      ? `<img src="${esc(row.photo)}" alt="" referrerpolicy="no-referrer" loading="lazy" />`
+      : "";
+  return `<span class="lb-av" style="--h:${hue}">${ini}${img}</span>`;
+}
+function wireAvatars(root) {
+  root
+    .querySelectorAll(".lb-av img")
+    .forEach((im) =>
+      im.addEventListener("error", () => im.remove(), { once: true }),
+    );
+}
+function rowHtml(r, i, isMe) {
+  return `<li class="lb-row r${i + 1}${isMe ? " me" : ""}"><span class="lb-rank">${i + 1}</span>${avatar(r)}
+    <span class="lb-name">${esc(r.name)}${isMe ? " <em>you</em>" : ""}</span><strong class="lb-score">${r.rating}</strong></li>`;
+}
+
+async function myRankHtml() {
+  if (!me)
+    return `<div class="lb-cta"><span>Join the leaderboard. You will sign in first if needed.</span><button type="button" class="lb-btn" data-lb="join">Join</button></div>`;
+  if (!mine)
+    return `<div class="lb-cta"><span>Appear on the leaderboard with your nickname and puzzle rating.</span><button type="button" class="lb-btn" data-lb="join">Join</button></div>`;
+  let rank = "–";
+  try {
+    rank = await fetchRank(mine.rating);
+  } catch {}
+  return `<div class="lb-me">${avatar(mine)}<span class="lb-name">${esc(mine.name)} <em>you</em></span>
+    <span class="lb-myrank">#${rank}</span><strong class="lb-score">${mine.rating}</strong></div>`;
+}
+
+// "Join" while signed out: open the site's own sign-in window, then continue to the nickname step.
+let pendingJoinAt = 0;
+function openSignIn() {
+  pendingJoinAt = Date.now();
+  const m = document.getElementById("account-modal");
+  if (m) {
+    closeModal();
+    m.hidden = false;
+  }
+}
+
+// ------------------------------------------------------------ home card
+async function renderHomeCard() {
+  const host = document.getElementById("home-lb");
+  if (!host) return;
+  try {
+    ensure();
+    const rows = await fetchTop(5);
+    const top = rows.slice(0, 5);
+    const inTop = me && top.some((r) => r.uid === me.uid);
+    host.innerHTML = `<div class="lb-card-head"><h3>Puzzle leaderboard</h3>
+        <button type="button" class="lb-link" data-lb="open">See all</button></div>
+      ${
+        top.length
+          ? `<ol class="lb-list">${top.map((r, i) => rowHtml(r, i, me && r.uid === me.uid)).join("")}</ol>`
+          : `<p class="lb-empty">No one is on the board yet. Be the first!</p>`
+      }
+      ${inTop ? "" : await myRankHtml()}`;
+    wireAvatars(host);
+  } catch {
+    host.innerHTML = "";
+  }
+}
+
+function mountHome() {
+  if (document.getElementById("home-lb")) return;
+  const anchor = document.getElementById("home-review");
+  if (!anchor) return;
+  const el = document.createElement("div");
+  el.id = "home-lb";
+  el.className = "lb-card";
+  anchor.after(el);
+  el.addEventListener("click", onClick);
+}
+
+function mountPuzzleButton() {
+  if (document.getElementById("puzzle-lb-btn")) return;
+  const chip = document.querySelector(".puzzle-daily-chip");
+  if (!chip) return;
+  const b = document.createElement("button");
+  b.type = "button";
+  b.id = "puzzle-lb-btn";
+  b.className = "lb-open-btn";
+  b.dataset.lb = "open";
+  b.textContent = "Leaderboard";
+  chip.before(b);
+  b.addEventListener("click", onClick);
+}
+
+// ------------------------------------------------------------ dialog
+let modal = null;
+function closeModal() {
+  modal?.remove();
+  modal = null;
+}
+
+function ensureModal() {
+  if (modal) return modal;
+  modal = document.createElement("div");
+  modal.className = "lb-overlay";
+  modal.innerHTML = `<div class="lb-dialog" role="dialog" aria-modal="true" aria-label="Puzzle leaderboard">
+    <button type="button" class="lb-x" aria-label="Close">×</button>
+    <div class="lb-body"></div></div>`;
+  document.body.appendChild(modal);
+  modal.addEventListener("click", (e) => {
+    if (e.target === modal) closeModal();
+  });
+  modal.querySelector(".lb-x").addEventListener("click", closeModal);
+  modal.addEventListener("click", onClick);
+  return modal;
+}
+
+async function openList() {
+  const m = ensureModal();
+  const body = m.querySelector(".lb-body");
+  body.innerHTML = `<h2>Puzzle leaderboard</h2><p class="lb-sub">Ranked by puzzle rating</p><p class="lb-empty">Loading…</p>`;
+  try {
+    ensure();
+    const rows = await fetchTop(50);
+    if (!modal || modal.querySelector(".lb-form")) return; // a form is open: do not overwrite it
+    const list = rows.length
+      ? `<ol class="lb-list lb-full">${rows.map((r, i) => rowHtml(r, i, me && r.uid === me.uid)).join("")}</ol>`
+      : `<p class="lb-empty">No one is on the board yet. Be the first!</p>`;
+    body.innerHTML = `<h2>Puzzle leaderboard</h2><p class="lb-sub">Ranked by puzzle rating · top ${rows.length}</p>${list}
+      <div class="lb-foot">${await myRankHtml()}${mine ? `<button type="button" class="lb-link danger" data-lb="leave">Leave leaderboard</button>` : ""}</div>`;
+    wireAvatars(body);
+  } catch {
+    body.innerHTML = `<h2>Puzzle leaderboard</h2><p class="lb-empty">The leaderboard is unavailable right now. Try again later.</p>`;
+  }
+}
+
+// Nickname step. Shown right after sign-in / sign-up, and again if someone presses Join without a name.
+function showNickForm({ then = null, skippable = true } = {}) {
+  const m = ensureModal();
+  m.querySelector(".lb-body").innerHTML = `<h2>Choose your name</h2>
+    <p class="lb-sub">This is the name other players see. It is unique, 3 to 16 letters, numbers or underscores. Your real name and e-mail stay private.</p>
+    <form class="lb-form" novalidate>
+      <label for="lb-name">Name</label>
+      <input id="lb-name" maxlength="16" autocomplete="off" placeholder="e.g. Numan_TR" />
+      <div class="lb-err" role="alert"></div>
+      <div class="lb-actions">${skippable ? '<button type="button" class="lb-btn ghost" data-lb="skip">Not now</button>' : ""}
+      <button type="submit" class="lb-btn">Save</button></div>
+    </form>`;
+  const form = m.querySelector(".lb-form");
+  const input = form.querySelector("input");
+  const err = form.querySelector(".lb-err");
+  input.focus();
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    err.textContent = "";
+    const btn = form.querySelector("[type=submit]");
+    btn.disabled = true;
+    try {
+      await saveNick(input.value);
+      if (then === "join") {
+        await join();
+        await openList();
+      } else {
+        closeModal();
+        refreshAll();
+      }
+    } catch (ex) {
+      err.textContent = ex.message;
+      btn.disabled = false;
+    }
+  });
+}
+
+async function startJoin() {
+  if (!me) return openSignIn();
+  if (!nick) return showNickForm({ then: "join" });
+  ensureModal().querySelector(".lb-body").innerHTML =
+    `<p class="lb-empty">Joining…</p>`;
+  try {
+    await join();
+    await openList();
+  } catch (ex) {
+    ensureModal().querySelector(".lb-body").innerHTML =
+      `<h2>Puzzle leaderboard</h2><p class="lb-empty">${esc(ex.message)}</p>`;
+  }
+}
+
+async function onClick(e) {
+  const b = e.target.closest?.("[data-lb]");
+  if (!b) return;
+  const a = b.dataset.lb;
+  if (a === "open") openList();
+  else if (a === "signin") openSignIn();
+  else if (a === "join") startJoin();
+  else if (a === "skip") {
+    try {
+      sessionStorage.setItem("azurite-nick-asked", "1");
+    } catch {}
+    closeModal();
+  } else if (a === "leave") {
+    if (
+      confirm(
+        "Remove yourself from the leaderboard? Your nickname stays yours.",
+      )
+    ) {
+      try {
+        await leave();
+        await openList();
+      } catch {
+        alert("Could not leave right now. Try again.");
+      }
+    }
+  }
+}
+
+function refreshAll() {
+  renderHomeCard();
+  if (modal && !modal.querySelector(".lb-form")) openList();
+}
+export function refreshLeaderboard() {
+  renderHomeCard();
+}
+
+// ------------------------------------------------------------ name field in the sign-up window
+// "Create account" first reveals a name field. The second press checks the name and creates the account.
+function initSignupName() {
+  const btn = document.getElementById("account-signup");
+  const email = document.getElementById("account-email");
+  if (!btn || !email || document.getElementById("account-nickname")) return;
+  const wrap = document.createElement("div");
+  wrap.id = "account-nick-wrap";
+  wrap.hidden = true;
+  wrap.innerHTML = `<input id="account-nickname" maxlength="16" autocomplete="off" placeholder="Choose a name (3-16 letters, numbers, _)" />`;
+  email.before(wrap);
+  const input = wrap.querySelector("input");
+  const msg = document.getElementById("account-message");
+  const say = (t, st = "error") => {
+    if (msg) {
+      msg.textContent = t;
+      msg.dataset.state = st;
+    }
+  };
+  const setPend = (v) => {
+    try {
+      sessionStorage.setItem(PEND_KEY, v);
+    } catch {}
+  };
+  let bypass = false;
+
+  btn.addEventListener(
+    "click",
+    async (e) => {
+      if (bypass) {
+        bypass = false;
+        return;
+      } // let the normal sign-up run
+      e.stopImmediatePropagation();
+      if (wrap.hidden) {
+        wrap.hidden = false;
+        input.focus();
+        say("Choose your name, then press Create account again.", "signed-out");
+        return;
+      }
+      const name = input.value.trim();
+      if (!NAME_RE.test(name)) {
+        say("Use 3 to 16 letters, numbers or underscores.");
+        input.focus();
+        return;
+      }
+      try {
+        ensure();
+        const taken = await getDoc(doc(db, "usernames", name.toLowerCase()));
+        if (taken.exists()) {
+          say("That name is taken. Try another one.");
+          input.focus();
+          return;
+        }
+      } catch {
+        /* offline: the check is repeated after sign-up */
+      }
+      setPend(name);
+      bypass = true;
+      btn.click();
+    },
+    true,
+  );
+
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      btn.click();
+    }
+  });
+
+  // Google: use the typed name if there is a valid one, otherwise it is asked right after sign-in.
+  document.getElementById("account-google")?.addEventListener(
+    "click",
+    () => {
+      const name = input.value.trim();
+      if (!wrap.hidden && NAME_RE.test(name)) setPend(name);
+    },
+    true,
+  );
+}
+
+// ------------------------------------------------------------ init
+export function initLeaderboard(opts = {}) {
+  if (opts.getRating) getRating = opts.getRating;
+  if (opts.getSolved) getSolved = opts.getSolved;
+  mountHome();
+  mountPuzzleButton();
+  initSignupName();
+  try {
+    onCloudChange((st) => {
+      cloudState = st.state;
+      if (st.state === "synced") lbPush();
+    });
+  } catch {}
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && modal) closeModal();
+  });
+  try {
+    ensure();
+    onAuthStateChanged(auth, async (u) => {
+      me = u || null;
+      await loadMine();
+      await loadNick();
+      if (mine) lbPush();
+      refreshAll();
+      if (!me) return;
+      const joining = pendingJoinAt && Date.now() - pendingJoinAt < 10 * 60_000;
+      pendingJoinAt = 0;
+      if (!nick) {
+        // 1) A name typed into the sign-up form (or before "Continue with Google") is saved automatically.
+        let pend = null;
+        try {
+          pend = sessionStorage.getItem(PEND_KEY);
+          sessionStorage.removeItem(PEND_KEY);
+        } catch {}
+        if (pend) {
+          try {
+            await saveNick(pend);
+            refreshAll();
+            if (joining) startJoin();
+            return;
+          } catch {
+            /* taken in the meantime: ask again below */
+          }
+        }
+        // 2) Otherwise ask once per visit (Google sign-in, or accounts made before names existed).
+        let asked = false;
+        try {
+          asked = sessionStorage.getItem("azurite-nick-asked") === "1";
+        } catch {}
+        if (joining || !asked)
+          showNickForm({ then: joining ? "join" : null, skippable: !joining });
+      } else {
+        try {
+          sessionStorage.removeItem(PEND_KEY);
+        } catch {}
+        if (joining && !mine) startJoin();
+      }
+    });
+  } catch (e) {
+    console.warn("[leaderboard] init failed", e);
+  }
+}

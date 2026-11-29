@@ -8077,10 +8077,14 @@ html.lite .bot-result-card {
 /* ---------- Leaderboard ---------- */
 .lb-card {
   margin: 0 0 18px;
-  padding: 16px 18px;
+  padding: 18px;
   border: 1px solid var(--panel-border);
   border-radius: 16px;
-  background: var(--panel);
+  background: linear-gradient(
+    165deg,
+    color-mix(in srgb, var(--accent) 9%, var(--panel)),
+    var(--panel) 60%
+  );
 }
 .lb-card:empty {
   display: none;
@@ -8088,13 +8092,19 @@ html.lite .bot-result-card {
 .lb-card-head {
   display: flex;
   justify-content: space-between;
-  align-items: center;
-  margin-bottom: 10px;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 12px;
 }
 .lb-card-head h3 {
   margin: 0;
   color: var(--accent-strong, var(--accent));
-  font-size: 1.05rem;
+  font-size: 1.1rem;
+}
+.lb-tag {
+  margin: 2px 0 0;
+  color: var(--text-muted);
+  font-size: 0.8rem;
 }
 .lb-link {
   background: none;
@@ -8103,13 +8113,11 @@ html.lite .bot-result-card {
   color: var(--accent);
   cursor: pointer;
   font: inherit;
+  white-space: nowrap;
 }
 .lb-link:hover {
+  background: none;
   text-decoration: underline;
-}
-.lb-link.danger {
-  color: var(--text-muted);
-  font-size: 0.85em;
 }
 .lb-list {
   list-style: none;
@@ -8129,41 +8137,75 @@ html.lite .bot-result-card {
   background: color-mix(in srgb, var(--control, var(--panel)) 70%, transparent);
   border: 1px solid transparent;
 }
+.lb-row {
+  animation: lbRise 0.35s ease-out both;
+  animation-delay: calc(var(--i, 0) * 35ms);
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+.lb-row:hover {
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+}
 .lb-row.me,
 .lb-me {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
 }
 .lb-me {
   margin-top: 10px;
 }
-.lb-rank {
-  width: 2.2ch;
-  text-align: center;
+.lb-rank,
+.lb-myrank {
+  flex: 0 0 auto;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 4px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
   font-weight: 700;
+  font-size: 0.9rem;
   color: var(--text-muted);
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
 }
+.lb-myrank {
+  color: var(--accent-strong, var(--accent));
+  min-width: 38px;
+}
+/* Top three: theme-colored medals, strongest for #1 */
 .lb-row.r1 .lb-rank {
-  color: #ffd166;
+  background: var(--accent-strong, var(--accent));
+  color: var(--bg);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 55%, transparent);
 }
 .lb-row.r2 .lb-rank {
-  color: #cfd8e3;
+  background: color-mix(in srgb, var(--accent) 70%, var(--bg));
+  color: var(--bg);
 }
 .lb-row.r3 .lb-rank {
-  color: #d9925b;
+  background: color-mix(in srgb, var(--accent) 42%, var(--bg));
+  color: var(--text);
 }
 .lb-row.r1 {
-  border-color: color-mix(in srgb, #ffd166 45%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.lb-who {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
 }
 .lb-name {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text);
 }
-.lb-name em {
+.lb-name em,
+.lb-pod-name em {
   font-style: normal;
   font-size: 0.72em;
   padding: 1px 6px;
@@ -8173,18 +8215,39 @@ html.lite .bot-result-card {
   color: var(--bg);
   vertical-align: middle;
 }
+.lb-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+.lb-tier {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  image-rendering: pixelated;
+  opacity: 0.9;
+}
+.lb-meta .lb-tier {
+  width: 16px;
+  height: 16px;
+  flex-basis: 16px;
+}
 .lb-score {
   color: var(--accent-strong, var(--accent));
   font-variant-numeric: tabular-nums;
-}
-.lb-myrank {
-  color: var(--text-muted);
+  min-width: 4ch;
+  text-align: right;
 }
 .lb-av {
   position: relative;
-  flex: 0 0 34px;
-  width: 34px;
-  height: 34px;
+  flex: 0 0 var(--s, 34px);
+  width: var(--s, 34px);
+  height: var(--s, 34px);
   border-radius: 50%;
   display: grid;
   place-items: center;
@@ -8204,6 +8267,11 @@ html.lite .bot-result-card {
 .lb-sub {
   margin: 4px 0 10px;
   color: var(--text-muted);
+}
+.lb-hint {
+  margin: 10px 2px 0;
+  color: var(--accent);
+  font-size: 0.88rem;
 }
 .lb-cta {
   display: flex;
@@ -8247,6 +8315,108 @@ html.lite .bot-result-card {
   background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
+/* Podium (top 3 in the full list) */
+.lb-podium {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 8px;
+  margin: 6px 0 14px;
+}
+.lb-pod {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  text-align: center;
+  animation: lbRise 0.45s ease-out both;
+  animation-delay: calc(var(--i, 0) * 90ms);
+}
+.lb-pod-av {
+  --s: 48px;
+  margin-bottom: 2px;
+}
+.lb-pod.p1 .lb-pod-av {
+  --s: 60px;
+}
+.lb-pod-av .lb-av {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.lb-pod.p1 .lb-pod-av .lb-av {
+  box-shadow:
+    0 0 0 3px var(--accent-strong, var(--accent)),
+    0 0 18px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.lb-pod-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: 0.9rem;
+}
+.lb-pod .lb-score {
+  min-width: 0;
+  text-align: center;
+}
+.lb-pod-bar {
+  width: 100%;
+  margin-top: 6px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px 10px 0 0;
+  color: var(--bg);
+  font-size: 1.4rem;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 80%, var(--bg)),
+    color-mix(in srgb, var(--accent) 30%, var(--bg))
+  );
+}
+.lb-pod.p1 .lb-pod-bar {
+  height: 62px;
+  background: linear-gradient(
+    180deg,
+    var(--accent-strong, var(--accent)),
+    color-mix(in srgb, var(--accent) 40%, var(--bg))
+  );
+}
+.lb-pod.p2 .lb-pod-bar {
+  height: 44px;
+}
+.lb-pod.p3 .lb-pod-bar {
+  height: 32px;
+  opacity: 0.85;
+}
+.lb-pod.me .lb-pod-name {
+  color: var(--accent-strong, var(--accent));
+}
+.lb-rest {
+  margin-top: 2px;
+}
+.lb-more {
+  width: 100%;
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 12px;
+  background: transparent;
+  border: 1px dashed var(--accent);
+  color: var(--accent-strong, var(--accent));
+  cursor: pointer;
+  font: inherit;
+}
+.lb-more:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.lb-end {
+  margin: 12px 0 2px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+/* Dialog */
 .lb-overlay {
   position: fixed;
   inset: 0;
@@ -8260,7 +8430,7 @@ html.lite .bot-result-card {
 .lb-dialog {
   position: relative;
   width: min(520px, 100%);
-  max-height: min(86vh, 760px);
+  max-height: min(88vh, 780px);
   display: flex;
   flex-direction: column;
   border-radius: 18px;
@@ -8271,33 +8441,33 @@ html.lite .bot-result-card {
 }
 .lb-body {
   padding: 20px 20px 16px;
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
   min-height: 0;
+  overflow: hidden;
 }
 .lb-body h2 {
   margin: 0 36px 2px 0;
   color: var(--accent-strong, var(--accent));
 }
 .lb-full {
+  flex: 1 1 auto;
   overflow-y: auto;
   min-height: 0;
   padding-right: 2px;
+  scrollbar-width: thin;
 }
 .lb-foot {
-  margin-top: 12px;
-  padding-top: 4px;
+  flex: 0 0 auto;
+  margin-top: 10px;
   display: flex;
   flex-direction: column;
   gap: 6px;
   align-items: stretch;
 }
-.lb-foot .lb-me {
+.lb-foot .lb-me,
+.lb-foot .lb-cta {
   margin-top: 0;
-}
-.lb-foot .lb-link {
-  align-self: center;
 }
 .lb-x {
   position: absolute;
@@ -8351,9 +8521,17 @@ html.lite .bot-result-card {
     transform: translateY(12px) scale(0.97);
   }
 }
+@keyframes lbRise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .lb-overlay,
-  .lb-dialog {
+  .lb-dialog,
+  .lb-row,
+  .lb-pod {
     animation: none;
   }
 }
@@ -8365,5 +8543,272 @@ html.lite .bot-result-card {
   .lb-me {
     gap: 9px;
     padding: 8px 10px;
+  }
+  .lb-tier {
+    display: none;
+  }
+  .lb-pod-av {
+    --s: 42px;
+  }
+  .lb-pod.p1 .lb-pod-av {
+    --s: 52px;
+  }
+}
+
+/* ---------- Leaderboard v3: pixel details, rating bars, champion, podium glow ---------- */
+.lb-card {
+  position: relative;
+  overflow: hidden;
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--panel-border));
+}
+.lb-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--accent-strong, var(--accent)),
+    transparent
+  );
+  opacity: 0.8;
+}
+.lb-card-head {
+  align-items: center;
+}
+.lb-trophy {
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  color: var(--bg);
+  background: var(--accent-strong, var(--accent));
+  box-shadow: 0 0 16px color-mix(in srgb, var(--accent) 45%, transparent);
+  clip-path: polygon(
+    4px 0,
+    calc(100% - 4px) 0,
+    calc(100% - 4px) 4px,
+    100% 4px,
+    100% calc(100% - 4px),
+    calc(100% - 4px) calc(100% - 4px),
+    calc(100% - 4px) 100%,
+    4px 100%,
+    4px calc(100% - 4px),
+    0 calc(100% - 4px),
+    0 4px,
+    4px 4px
+  );
+}
+.lb-trophy-svg {
+  width: 22px;
+  height: 22px;
+}
+.lb-head-text {
+  flex: 1;
+  min-width: 0;
+}
+
+/* rows: a thin rating bar behind the content (relative to the leader) */
+.lb-row,
+.lb-me {
+  position: relative;
+  overflow: hidden;
+}
+.lb-row > *:not(.lb-bar),
+.lb-me > *:not(.lb-prog) {
+  position: relative;
+  z-index: 1;
+}
+.lb-bar {
+  position: absolute !important;
+  z-index: 0 !important;
+  inset: 0 auto 0 0;
+  width: var(--w, 0%);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--accent) 26%, transparent),
+    color-mix(in srgb, var(--accent) 4%, transparent)
+  );
+  transform-origin: left;
+  animation: lbBar 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(var(--i, 0) * 50ms + 120ms);
+}
+@keyframes lbBar {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* pixel-notched rank badges */
+.lb-rank,
+.lb-myrank {
+  border-radius: 0;
+  clip-path: polygon(
+    3px 0,
+    calc(100% - 3px) 0,
+    calc(100% - 3px) 3px,
+    100% 3px,
+    100% calc(100% - 3px),
+    calc(100% - 3px) calc(100% - 3px),
+    calc(100% - 3px) 100%,
+    3px 100%,
+    3px calc(100% - 3px),
+    0 calc(100% - 3px),
+    0 3px,
+    3px 3px
+  );
+}
+
+/* the champion row */
+.lb-row.r1 {
+  padding: 12px 14px;
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--accent) 22%, var(--panel)),
+    color-mix(in srgb, var(--accent) 6%, var(--panel))
+  );
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  box-shadow: 0 0 22px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.lb-row.r1 .lb-name {
+  font-size: 1.05rem;
+  color: var(--accent-strong, var(--accent));
+}
+.lb-row.r1 .lb-score {
+  font-size: 1.15rem;
+}
+.lb-row.r1 .lb-av {
+  --s: 42px;
+}
+.lb-crownwrap {
+  position: relative;
+  flex: 0 0 auto;
+  display: grid;
+  padding-top: 8px;
+}
+.lb-crown {
+  position: absolute !important;
+  top: -3px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3 !important;
+  color: var(--accent-strong, var(--accent));
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.5));
+  line-height: 0;
+}
+.lb-crown-svg {
+  width: 20px;
+  height: 11px;
+}
+
+/* podium upgrades */
+.lb-pod-av {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding-top: 12px;
+}
+.lb-pod-av .lb-crown {
+  top: -6px;
+}
+.lb-pod-av .lb-crown-svg {
+  width: 26px;
+  height: 14px;
+}
+.lb-ring {
+  display: none;
+}
+.lb-pod.p1 .lb-ring {
+  display: block;
+  position: absolute;
+  bottom: -5px;
+  width: calc(var(--s, 60px) + 10px);
+  height: calc(var(--s, 60px) + 10px);
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    var(--accent-strong, var(--accent)),
+    transparent 35%,
+    var(--accent-strong, var(--accent)) 60%,
+    transparent 90%,
+    var(--accent-strong, var(--accent))
+  );
+  -webkit-mask: radial-gradient(circle, transparent 62%, #000 64%);
+  mask: radial-gradient(circle, transparent 62%, #000 64%);
+  animation: lbSpin 6s linear infinite;
+  will-change: transform;
+}
+.lb-pod .lb-av {
+  position: relative;
+  z-index: 1;
+}
+@keyframes lbSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.lb-pod.p1 .lb-pod-av .lb-av {
+  box-shadow: none;
+}
+.lb-pod-bar {
+  border-radius: 0;
+  clip-path: polygon(
+    8px 0,
+    calc(100% - 8px) 0,
+    calc(100% - 8px) 4px,
+    100% 4px,
+    100% 100%,
+    0 100%,
+    0 4px,
+    8px 4px
+  );
+  font-family: var(--font-pixel);
+  font-weight: 700;
+}
+.lb-pod.p1 .lb-pod-bar {
+  height: 70px;
+  font-size: 1.9rem;
+}
+.lb-pod .lb-score {
+  font-size: 1.1rem;
+}
+.lb-pod.p1 .lb-score {
+  font-size: 1.35rem;
+}
+
+/* my card: progress toward the player above */
+.lb-me {
+  padding-bottom: 12px;
+}
+.lb-prog {
+  position: absolute !important;
+  z-index: 0 !important;
+  left: 0;
+  bottom: 0;
+  height: 4px;
+  width: 100%;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.lb-prog::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--w, 0%);
+  background: var(--accent-strong, var(--accent));
+  box-shadow: 0 0 8px var(--accent);
+  transform-origin: left;
+  animation: lbBar 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) 0.2s both;
+}
+.lb-more {
+  border-style: solid;
+  border-width: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lb-ring,
+  .lb-bar,
+  .lb-prog::after {
+    animation: none;
   }
 }

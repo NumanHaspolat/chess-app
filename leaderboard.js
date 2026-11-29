@@ -49,6 +49,10 @@ const MIN_R = 400,
   MAX_R = 3500,
   STEP = 300;
 const TTL = 60_000;
+const HOME_N = 5; // rows on the home card
+const FIRST = 10; // rows the full list opens with
+const PAGE = 10; // "Show more" adds this many
+const MAX_LIST = 100; // the list never goes beyond this
 
 let db = null,
   auth = null,
@@ -59,7 +63,7 @@ let getRating = () => 1500,
   getSolved = () => 0;
 const PEND_KEY = "azurite-pending-nick";
 let cloudState = "";
-let cache = { t: 0, rows: null };
+let cache = { t: 0, rows: null, full: false };
 let rankCache = { t: 0, rating: null, rank: null };
 
 const esc = (s) =>
@@ -85,15 +89,16 @@ async function fetchTop(n) {
   if (
     cache.rows &&
     Date.now() - cache.t < TTL &&
-    cache.rows.length >= Math.min(n, 5)
+    (cache.rows.length >= n || cache.full)
   )
     return cache.rows;
   const snap = await getDocs(
-    query(collection(db, "leaderboard"), orderBy("rating", "desc"), limit(50)),
+    query(collection(db, "leaderboard"), orderBy("rating", "desc"), limit(n)),
   );
   cache = {
     t: Date.now(),
     rows: snap.docs.map((d) => ({ uid: d.id, ...d.data() })),
+    full: snap.size < n,
   };
   return cache.rows;
 }
@@ -109,7 +114,7 @@ async function fetchRank(rating) {
 }
 
 function invalidate() {
-  cache = { t: 0, rows: null };
+  cache = { t: 0, rows: null, full: false };
   rankCache = { t: 0, rating: null, rank: null };
 }
 
@@ -200,6 +205,7 @@ async function saveNick(nameRaw) {
     await updateProfile(me, { displayName: name });
   } catch {}
   applyNickToProfile();
+  autoJoin();
 }
 
 // ------------------------------------------------------------ pushing the score
@@ -276,6 +282,21 @@ async function join() {
   refreshAll();
 }
 
+// Everyone who is signed in and has a name appears on the board automatically (no Join button).
+let autoJoining = false;
+async function autoJoin() {
+  if (autoJoining || !me || !nick || mine || nickLoadFailed) return;
+  if (cloudState !== "synced") return; // wait until the real rating is loaded from the account
+  autoJoining = true;
+  try {
+    await join();
+  } catch (e) {
+    console.warn("[leaderboard] auto join failed", e?.message || e);
+  } finally {
+    autoJoining = false;
+  }
+}
+
 // Leaving removes the entry only. The nickname stays reserved for the account.
 async function leave() {
   if (!mine || !me) return;
@@ -307,22 +328,120 @@ function wireAvatars(root) {
       im.addEventListener("error", () => im.remove(), { once: true }),
     );
 }
-function rowHtml(r, i, isMe) {
-  return `<li class="lb-row r${i + 1}${isMe ? " me" : ""}"><span class="lb-rank">${i + 1}</span>${avatar(r)}
-    <span class="lb-name">${esc(r.name)}${isMe ? " <em>you</em>" : ""}</span><strong class="lb-score">${r.rating}</strong></li>`;
+// ---- tiny pixel icons (drawn from ASCII art so they stay crisp and take no image requests)
+function pixelSvg(art, cls) {
+  const rows = art
+    .trim()
+    .split("\n")
+    .map((r) => r.trim());
+  let d = "";
+  rows.forEach((row, y) => {
+    for (const m of row.matchAll(/X+/g))
+      d += `M${m.index} ${y}h${m[0].length}v1h-${m[0].length}z`;
+  });
+  return `<svg class="${cls}" viewBox="0 0 ${rows[0].length} ${rows.length}" aria-hidden="true" shape-rendering="crispEdges"><path d="${d}" fill="currentColor"/></svg>`;
+}
+const CROWN = pixelSvg(
+  `X...X...X
+XX.XXX.XX
+XXXXXXXXX
+XXXXXXXXX
+XXXXXXXXX`,
+  "lb-crown-svg",
+);
+const TROPHY = pixelSvg(
+  `.XXXXXXXX.
+XXXXXXXXXX
+X.XXXXXX.X
+X.XXXXXX.X
+.XXXXXXXX.
+...XXXX...
+....XX....
+....XX....
+..XXXXXX..
+..XXXXXX..`,
+  "lb-trophy-svg",
+);
+const metaText = (r) => `${Number(r.solved) || 0} solved`;
+const pct = (v, max) => Math.max(6, Math.min(100, (v / (max || v || 1)) * 100));
+
+function rowHtml(r, i, isMe, max) {
+  const lead = i === 0;
+  const av = lead
+    ? `<span class="lb-crownwrap"><span class="lb-crown">${CROWN}</span>${avatar(r)}</span>`
+    : avatar(r);
+  return `<li class="lb-row r${i + 1}${isMe ? " me" : ""}" style="--i:${Math.min(i, 12)};--w:${pct(r.rating, max).toFixed(1)}%"><i class="lb-bar"></i><span class="lb-rank">${i + 1}</span>${av}
+    <span class="lb-who"><span class="lb-name">${esc(r.name)}${isMe ? " <em>you</em>" : ""}</span><span class="lb-meta">${esc(metaText(r))}</span></span><strong class="lb-score">${r.rating}</strong></li>`;
 }
 
-async function myRankHtml() {
+function podiumHtml(rows) {
+  const order = [1, 0, 2]; // silver, gold, bronze: gold stands in the middle
+  return `<div class="lb-podium">${order
+    .map((k) => {
+      const r = rows[k];
+      const isMe = me && r.uid === me.uid;
+      return `<div class="lb-pod p${k + 1}${isMe ? " me" : ""}" style="--i:${k}">
+        <div class="lb-pod-av">${k === 0 ? `<span class="lb-crown">${CROWN}</span>` : ""}<span class="lb-ring"></span>${avatar(r)}</div>
+        <span class="lb-pod-name">${esc(r.name)}${isMe ? " <em>you</em>" : ""}</span>
+        <strong class="lb-score">${r.rating}</strong>
+        <span class="lb-meta">${esc(metaText(r))}</span>
+        <div class="lb-pod-bar"><b>${k + 1}</b></div>
+      </div>`;
+    })
+    .join("")}</div>`;
+}
+
+// Numbers count up quickly when a list appears (skipped for reduced motion).
+function countUp(root) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const els = [...root.querySelectorAll(".lb-score")].slice(0, 16);
+  const t0 = performance.now();
+  const D = 650;
+  const targets = els.map((el) => Number(el.textContent) || 0);
+  const tick = (t) => {
+    const k = Math.min(1, (t - t0) / D);
+    const e = 1 - Math.pow(1 - k, 3);
+    els.forEach((el, i) => {
+      el.textContent = Math.round(targets[i] * e);
+    });
+    if (k < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+// One friendly line that tells the player what to do next.
+function hintFor(rows, idx) {
+  if (!mine) return "";
+  if (idx === 0) return "You are in the lead. Defend your spot!";
+  if (idx > 0 && rows) {
+    const above = rows[idx - 1];
+    const n = Math.max(1, above.rating - mine.rating + 1);
+    return `${n} point${n === 1 ? "" : "s"} to pass ${esc(above.name)}`;
+  }
+  return "Solve puzzles to climb the board.";
+}
+
+// The player's own card: rank, name, rating and the next goal.
+async function myRankHtml(rows) {
   if (!me)
-    return `<div class="lb-cta"><span>Join the leaderboard. You will sign in first if needed.</span><button type="button" class="lb-btn" data-lb="join">Join</button></div>`;
+    return `<div class="lb-cta"><span>Sign in to appear on the leaderboard with your name and puzzle rating.</span><button type="button" class="lb-btn" data-lb="signin">Sign in</button></div>`;
   if (!mine)
-    return `<div class="lb-cta"><span>Appear on the leaderboard with your nickname and puzzle rating.</span><button type="button" class="lb-btn" data-lb="join">Join</button></div>`;
-  let rank = "–";
-  try {
-    rank = await fetchRank(mine.rating);
-  } catch {}
-  return `<div class="lb-me">${avatar(mine)}<span class="lb-name">${esc(mine.name)} <em>you</em></span>
-    <span class="lb-myrank">#${rank}</span><strong class="lb-score">${mine.rating}</strong></div>`;
+    return `<div class="lb-cta"><span>Adding you to the leaderboard…</span></div>`;
+  const idx = rows ? rows.findIndex((r) => r.uid === me.uid) : -1;
+  let rank = idx >= 0 ? idx + 1 : "–";
+  if (idx < 0) {
+    try {
+      rank = await fetchRank(mine.rating);
+    } catch {}
+  }
+  const progress =
+    idx === 0
+      ? 100
+      : idx > 0 && rows
+        ? Math.min(100, (mine.rating / rows[idx - 1].rating) * 100)
+        : 0;
+  return `<div class="lb-me" style="--w:${progress.toFixed(1)}%"><span class="lb-myrank">#${rank}</span>${avatar(mine)}
+    <span class="lb-who"><span class="lb-name">${esc(mine.name)} <em>you</em></span><span class="lb-meta">${esc(hintFor(rows, idx) || metaText(mine))}</span></span><strong class="lb-score">${mine.rating}</strong><i class="lb-prog"></i></div>`;
 }
 
 // "Join" while signed out: open the site's own sign-in window, then continue to the nickname step.
@@ -337,23 +456,30 @@ function openSignIn() {
 }
 
 // ------------------------------------------------------------ home card
+let homeAnimated = false;
 async function renderHomeCard() {
   const host = document.getElementById("home-lb");
   if (!host) return;
   try {
     ensure();
-    const rows = await fetchTop(5);
-    const top = rows.slice(0, 5);
-    const inTop = me && top.some((r) => r.uid === me.uid);
-    host.innerHTML = `<div class="lb-card-head"><h3>Puzzle leaderboard</h3>
+    const rows = (await fetchTop(HOME_N)).slice(0, HOME_N);
+    const inTop = me && rows.some((r) => r.uid === me.uid);
+    const idx = me ? rows.findIndex((r) => r.uid === me.uid) : -1;
+    const hint = inTop ? hintFor(rows, idx) : "";
+    const max = rows[0]?.rating || 1;
+    host.innerHTML = `<div class="lb-card-head"><span class="lb-trophy">${TROPHY}</span><div class="lb-head-text"><h3>Puzzle leaderboard</h3><p class="lb-tag">Ranked by puzzle rating</p></div>
         <button type="button" class="lb-link" data-lb="open">See all</button></div>
       ${
-        top.length
-          ? `<ol class="lb-list">${top.map((r, i) => rowHtml(r, i, me && r.uid === me.uid)).join("")}</ol>`
-          : `<p class="lb-empty">No one is on the board yet. Be the first!</p>`
+        rows.length
+          ? `<ol class="lb-list">${rows.map((r, i) => rowHtml(r, i, me && r.uid === me.uid, max)).join("")}</ol>`
+          : `<p class="lb-empty">No one is on the board yet. Solve a puzzle to be the first!</p>`
       }
-      ${inTop ? "" : await myRankHtml()}`;
+      ${inTop ? (hint ? `<p class="lb-hint">${hint}</p>` : "") : await myRankHtml(rows)}`;
     wireAvatars(host);
+    if (!homeAnimated && rows.length) {
+      homeAnimated = true;
+      countUp(host);
+    }
   } catch {
     host.innerHTML = "";
   }
@@ -410,20 +536,52 @@ function ensureModal() {
   return modal;
 }
 
+let dlg = { rows: [], shown: FIRST };
+
+function paintDialog(animate = false) {
+  const box = modal?.querySelector(".lb-full");
+  if (!box) return;
+  const keep = box.scrollTop;
+  const { rows } = dlg;
+  const n = rows.length;
+  const shown = Math.min(dlg.shown, n);
+  const usePodium = n >= 3;
+  const start = usePodium ? 3 : 0;
+  const list = rows
+    .slice(start, shown)
+    .map((r, i) =>
+      rowHtml(r, i + start, me && r.uid === me.uid, rows[0]?.rating),
+    )
+    .join("");
+  const more =
+    shown < n
+      ? `<button type="button" class="lb-more" data-lb="more">Show ${Math.min(PAGE, n - shown)} more</button>`
+      : n >= MAX_LIST
+        ? `<p class="lb-end">That is the top ${MAX_LIST}. Keep solving to climb!</p>`
+        : "";
+  box.innerHTML = `${usePodium ? podiumHtml(rows) : ""}${list ? `<ol class="lb-list lb-rest">${list}</ol>` : ""}${more}`;
+  wireAvatars(box);
+  box.scrollTop = keep;
+  if (animate) countUp(box);
+}
+
 async function openList() {
   const m = ensureModal();
   const body = m.querySelector(".lb-body");
   body.innerHTML = `<h2>Puzzle leaderboard</h2><p class="lb-sub">Ranked by puzzle rating</p><p class="lb-empty">Loading…</p>`;
   try {
     ensure();
-    const rows = await fetchTop(50);
+    const rows = await fetchTop(MAX_LIST);
     if (!modal || modal.querySelector(".lb-form")) return; // a form is open: do not overwrite it
-    const list = rows.length
-      ? `<ol class="lb-list lb-full">${rows.map((r, i) => rowHtml(r, i, me && r.uid === me.uid)).join("")}</ol>`
-      : `<p class="lb-empty">No one is on the board yet. Be the first!</p>`;
-    body.innerHTML = `<h2>Puzzle leaderboard</h2><p class="lb-sub">Ranked by puzzle rating · top ${rows.length}</p>${list}
-      <div class="lb-foot">${await myRankHtml()}${mine ? `<button type="button" class="lb-link danger" data-lb="leave">Leave leaderboard</button>` : ""}</div>`;
-    wireAvatars(body);
+    dlg = { rows, shown: FIRST };
+    const count =
+      rows.length >= MAX_LIST
+        ? `top ${MAX_LIST}`
+        : `${rows.length} player${rows.length === 1 ? "" : "s"}`;
+    body.innerHTML = `<h2>Puzzle leaderboard</h2><p class="lb-sub">Ranked by puzzle rating · ${count}</p>
+      ${rows.length ? '<div class="lb-full"></div>' : `<p class="lb-empty">No one is on the board yet. Solve a puzzle to be the first!</p>`}
+      <div class="lb-foot">${await myRankHtml(rows)}</div>`;
+    if (rows.length) paintDialog(true);
   } catch {
     body.innerHTML = `<h2>Puzzle leaderboard</h2><p class="lb-empty">The leaderboard is unavailable right now. Try again later.</p>`;
   }
@@ -487,7 +645,10 @@ async function onClick(e) {
   if (!b) return;
   const a = b.dataset.lb;
   if (a === "open") openList();
-  else if (a === "signin") openSignIn();
+  else if (a === "more") {
+    dlg.shown = Math.min(MAX_LIST, dlg.shown + PAGE);
+    paintDialog();
+  } else if (a === "signin") openSignIn();
   else if (a === "join") startJoin();
   else if (a === "skip") {
     try {
@@ -665,7 +826,10 @@ export function initLeaderboard(opts = {}) {
   try {
     onCloudChange((st) => {
       cloudState = st.state;
-      if (st.state === "synced") lbPush();
+      if (st.state === "synced") {
+        lbPush();
+        autoJoin();
+      }
     });
   } catch {}
   document.addEventListener("keydown", (e) => {
@@ -688,6 +852,7 @@ export function initLeaderboard(opts = {}) {
         } catch {}
       }
       applyNickToProfile();
+      autoJoin();
       const joining = pendingJoinAt && Date.now() - pendingJoinAt < 10 * 60_000;
       pendingJoinAt = 0;
       if (!nick) {

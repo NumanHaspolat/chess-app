@@ -8812,3 +8812,68 @@ html.lite .bot-result-card {
     animation: none;
   }
 }
+
+/* Leaderboard button on the Puzzles page */
+.lb-open-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  text-align: left;
+  border-radius: 12px;
+  color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--accent) 24%, var(--panel)),
+    color-mix(in srgb, var(--accent) 7%, var(--panel))
+  );
+  box-shadow: 0 0 18px color-mix(in srgb, var(--accent) 16%, transparent);
+  transition:
+    transform 0.15s,
+    box-shadow 0.15s,
+    border-color 0.15s;
+}
+.lb-open-btn:hover {
+  transform: translateY(-1px);
+  border-color: var(--accent-strong, var(--accent));
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--accent) 32%, var(--panel)),
+    color-mix(in srgb, var(--accent) 10%, var(--panel))
+  );
+  box-shadow: 0 0 24px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.lb-open-btn:active {
+  transform: scale(0.98);
+}
+.lb-open-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.lb-open-text strong {
+  color: var(--accent-strong, var(--accent));
+  font-size: 1.05rem;
+}
+.lb-open-text small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+}
+.lb-open-go {
+  flex: 0 0 auto;
+  color: var(--accent-strong, var(--accent));
+  font-size: 1.6rem;
+  line-height: 1;
+  transition: transform 0.15s;
+}
+.lb-open-btn:hover .lb-open-go {
+  transform: translateX(3px);
+}

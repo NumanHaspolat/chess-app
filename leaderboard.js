@@ -496,6 +496,25 @@ function mountHome() {
   el.addEventListener("click", onClick);
 }
 
+// The second line of the Puzzles-page button shows the player's current rank.
+function updatePuzzleBtn() {
+  const sub = document.querySelector("#puzzle-lb-btn [data-lb-sub]");
+  if (!sub) return;
+  if (!me) {
+    sub.textContent = "Sign in to get a rank";
+    return;
+  }
+  if (!mine) {
+    sub.textContent = "See who is on top";
+    return;
+  }
+  fetchRank(mine.rating)
+    .then((r) => {
+      sub.textContent = `You are #${r} · see top players`;
+    })
+    .catch(() => {});
+}
+
 function mountPuzzleButton() {
   if (document.getElementById("puzzle-lb-btn")) return;
   const chip = document.querySelector(".puzzle-daily-chip");
@@ -505,7 +524,8 @@ function mountPuzzleButton() {
   b.id = "puzzle-lb-btn";
   b.className = "lb-open-btn";
   b.dataset.lb = "open";
-  b.textContent = "Leaderboard";
+  b.innerHTML = `<span class="lb-trophy">${TROPHY}</span><span class="lb-open-text"><strong>Leaderboard</strong><small data-lb-sub>See who is on top</small></span><span class="lb-open-go" aria-hidden="true">›</span>`;
+  updatePuzzleBtn();
   chip.before(b);
   b.addEventListener("click", onClick);
 }
@@ -673,10 +693,12 @@ async function onClick(e) {
 
 function refreshAll() {
   renderHomeCard();
+  updatePuzzleBtn();
   if (modal && !modal.querySelector(".lb-form")) openList();
 }
 export function refreshLeaderboard() {
   renderHomeCard();
+  updatePuzzleBtn();
 }
 
 // ------------------------------------------------------------ name step of "Create account"

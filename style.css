@@ -9042,3 +9042,14 @@ button.nav-group-btn:hover,
     transition-delay: 0.06s;
   }
 }
+
+/* (i) help button: on desktop sits at the far right, after the nav links */
+@media (min-width: 1201px) {
+  .navbar .nav-links {
+    margin-left: auto;
+  }
+  .navbar .nav-help {
+    order: 5;
+    margin-left: 14px;
+  }
+}

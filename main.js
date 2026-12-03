@@ -1,3 +1,4 @@
+import { initNavGroups } from "./src/nav-groups.js";
 import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.0.0/+esm";
 import { createPieceEl, preloadPieces } from "./src/pieces.js";
 import { Repertoire } from "./src/repertoire.js";
@@ -8570,9 +8571,13 @@ function updateNavIndicator() {
     navIndicator.style.opacity = "0";
     return;
   }
+  // links inside a dropdown group: underline the group tab instead
+  const grp = active.closest(".nav-group");
+  const target =
+    grp && getComputedStyle(grp).display !== "contents" ? grp : active;
   navIndicator.style.opacity = "1";
-  navIndicator.style.left = `${active.offsetLeft}px`;
-  navIndicator.style.width = `${active.offsetWidth}px`;
+  navIndicator.style.left = `${target.offsetLeft}px`;
+  navIndicator.style.width = `${target.offsetWidth}px`;
 }
 
 const pages = {
@@ -8603,6 +8608,9 @@ function showPage(pageName) {
     );
   });
 
+  document.querySelectorAll(".nav-group").forEach((g) => {
+    g.classList.toggle("has-active", !!g.querySelector(".nav-link.active"));
+  });
   updateNavIndicator();
 
   const isNormalPlay = pageName === "play" && !lesson && !trainMode;
@@ -8692,6 +8700,12 @@ brandLink?.addEventListener("click", (event) => {
   showPage("home");
   history.replaceState(null, "", "#home");
 });
+
+try {
+  initNavGroups(updateNavIndicator);
+} catch (e) {
+  console.warn("[nav] init failed", e);
+}
 
 try {
   initPerfMode();

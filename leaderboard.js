@@ -3,10 +3,10 @@
 // Data (public read, owner write; see firestore.rules):
 //   leaderboard/{uid}        { name, nameLower, photo, rating, solved, t }
 //   usernames/{nameLower}    { uid, t }      (makes nicknames unique)
-// The nickname is asked once after sign-in / sign-up (users/{uid}/meta/profile) and reserved in usernames/.
+// The player name is chosen when the account is created (src/account-ui.js + src/cloud.js); this file only reads it.
 // Only players who sign in AND press Join appear. Real name and e-mail are never stored here.
 // UI: a card on the home page (top 5 + your rank), a button on the Puzzles page, and a full list (top 50) in a dialog.
-import { onCloudChange } from "./src/cloud.js";
+import { onCloudChange, getNick, nickFailed } from "./src/cloud.js";
 import { track } from "./src/progress.js";
 import {
   initializeApp,
@@ -16,7 +16,6 @@ import {
 import {
   getAuth,
   onAuthStateChanged,
-  updateProfile,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
   getFirestore,
@@ -32,7 +31,6 @@ import {
   writeBatch,
   updateDoc,
   serverTimestamp,
-  setDoc,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -44,8 +42,6 @@ const firebaseConfig = {
   appId: "1:805045246482:web:07e8fb1fb42b65026256cb",
 };
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@.]{2,}$/;
-const NAME_RE = /^[A-Za-z0-9_]{3,16}$/;
 const MIN_R = 400,
   MAX_R = 3500,
   STEP = 300;
@@ -59,10 +55,9 @@ let db = null,
   auth = null,
   me = null,
   mine = null,
-  nick = null;
+  mineLoaded = false;
 let getRating = () => 1500,
   getSolved = () => 0;
-const PEND_KEY = "azurite-pending-nick";
 let cloudState = "";
 let cache = { t: 0, rows: null, full: false };
 let rankCache = { t: 0, rating: null, rank: null };
@@ -121,92 +116,15 @@ function invalidate() {
 
 async function loadMine() {
   mine = null;
+  mineLoaded = false;
   if (!me) return;
   try {
     const s = await getDoc(doc(db, "leaderboard", me.uid));
     mine = s.exists() ? s.data() : null;
+    mineLoaded = true;
   } catch {
     mine = null;
   }
-}
-
-let nickLoadFailed = false;
-async function loadNick() {
-  nick = null;
-  nickLoadFailed = false;
-  if (!me) return;
-  try {
-    const s = await getDoc(doc(db, "users", me.uid, "meta", "profile"));
-    nick = s.exists() ? s.data().name || null : null;
-  } catch {
-    nick = null;
-    nickLoadFailed = true; // offline / error: do not force the name form
-  }
-  if (!nick && mine?.name) nick = mine.name;
-}
-
-// ------------------------------------------------------------ show the chosen name in the profile
-// The profile must show the name the player chose, never the one that comes from the e-mail / Google.
-function applyNickToProfile() {
-  if (!me || !nick) return;
-  const nameEl = document.getElementById("account-name");
-  if (nameEl && nameEl.textContent !== nick) nameEl.textContent = nick;
-  const av = document.getElementById("account-avatar");
-  if (
-    av &&
-    !av.querySelector("img") &&
-    av.textContent !== nick[0].toUpperCase()
-  )
-    av.textContent = nick[0].toUpperCase();
-}
-let profileObserver = null;
-function watchProfile() {
-  if (profileObserver) return;
-  const nameEl = document.getElementById("account-name");
-  if (!nameEl) return;
-  // account-ui.js may rewrite the name (from Google / e-mail): put the chosen one back.
-  profileObserver = new MutationObserver(() => applyNickToProfile());
-  profileObserver.observe(nameEl, {
-    childList: true,
-    characterData: true,
-    subtree: true,
-  });
-}
-
-async function saveNick(nameRaw) {
-  const name = nameRaw.trim();
-  if (!NAME_RE.test(name))
-    throw new Error("Use 3 to 16 letters, numbers or underscores.");
-  const lower = name.toLowerCase();
-  const taken = await getDoc(doc(db, "usernames", lower));
-  const mineAlready = taken.exists() && taken.data().uid === me.uid;
-  if (taken.exists() && !mineAlready)
-    throw new Error("That name is taken. Try another one.");
-  const batch = writeBatch(db);
-  if (!mineAlready)
-    batch.set(doc(db, "usernames", lower), {
-      uid: me.uid,
-      t: serverTimestamp(),
-    });
-  batch.set(doc(db, "users", me.uid, "meta", "profile"), {
-    name,
-    t: Date.now(),
-  });
-  try {
-    await batch.commit();
-  } catch (e) {
-    throw new Error(
-      e?.code === "permission-denied"
-        ? "That name is taken or not allowed."
-        : "Could not save. Check your connection.",
-    );
-  }
-  nick = name;
-  try {
-    await updateProfile(me, { displayName: name });
-  } catch {}
-  applyNickToProfile();
-  autoJoin();
 }
 
 // ------------------------------------------------------------ pushing the score
@@ -262,6 +180,7 @@ async function doPush() {
 
 // ------------------------------------------------------------ join / leave
 async function join() {
+  const nick = getNick();
   if (!me || !nick) throw new Error("Choose a name first.");
   const lower = nick.toLowerCase();
   const batch = writeBatch(db);
@@ -286,7 +205,8 @@ async function join() {
 // Everyone who is signed in and has a name appears on the board automatically (no Join button).
 let autoJoining = false;
 async function autoJoin() {
-  if (autoJoining || !me || !nick || mine || nickLoadFailed) return;
+  if (autoJoining || !me || !getNick() || mine || !mineLoaded || nickFailed())
+    return;
   if (cloudState !== "synced") return; // wait until the real rating is loaded from the account
   autoJoining = true;
   try {
@@ -482,10 +402,9 @@ async function myRankHtml(rows) {
     <span class="lb-who"><span class="lb-name">${esc(mine.name)} <em>you</em></span><span class="lb-meta">${esc(hintFor(rows, idx) || metaText(mine))}</span></span><strong class="lb-score">${mine.rating}</strong><i class="lb-prog"></i></div>`;
 }
 
-// "Join" while signed out: open the site's own sign-in window, then continue to the nickname step.
-let pendingJoinAt = 0;
+// Opens the site's own sign-in window (src/account-ui.js). The name is asked there, and the
+// player is added to the board automatically once the account has a name.
 function openSignIn() {
-  pendingJoinAt = Date.now();
   const m = document.getElementById("account-modal");
   if (m) {
     closeModal();
@@ -572,10 +491,7 @@ function mountPuzzleButton() {
 
 // ------------------------------------------------------------ dialog
 let modal = null;
-// While a signed-in player has no name yet, the name window cannot be dismissed.
-const nameRequired = () => !!(me && !nick && !nickLoadFailed);
-function closeModal(force = false) {
-  if (!force && nameRequired() && modal?.querySelector(".lb-form")) return;
+function closeModal() {
   modal?.remove();
   modal = null;
 }
@@ -632,7 +548,7 @@ async function openList() {
   try {
     ensure();
     const rows = await fetchTop(MAX_LIST);
-    if (!modal || modal.querySelector(".lb-form")) return; // a form is open: do not overwrite it
+    if (!modal) return;
     dlg = { rows, shown: FIRST };
     const count =
       rows.length >= MAX_LIST
@@ -647,57 +563,9 @@ async function openList() {
   }
 }
 
-// Nickname step. Shown right after sign-in / sign-up, and again if someone presses Join without a name.
-function showNickForm({ then = null, skippable = true } = {}) {
-  const m = ensureModal();
-  m.querySelector(".lb-body").innerHTML = `<h2>Choose your name</h2>
-    <p class="lb-sub">This is the name other players see. It is unique, 3 to 16 letters, numbers or underscores. Your real name and e-mail stay private.</p>
-    <form class="lb-form" novalidate>
-      <label for="lb-name">Name</label>
-      <input id="lb-name" maxlength="16" autocomplete="off" placeholder="e.g. Numan_TR" />
-      <div class="lb-err" role="alert"></div>
-      <div class="lb-actions">${skippable ? '<button type="button" class="lb-btn ghost" data-lb="skip">Not now</button>' : ""}
-      <button type="submit" class="lb-btn">Save</button></div>
-    </form>`;
-  const xBtn = m.querySelector(".lb-x");
-  if (xBtn) xBtn.style.display = skippable ? "" : "none";
-  const form = m.querySelector(".lb-form");
-  const input = form.querySelector("input");
-  const err = form.querySelector(".lb-err");
-  input.focus();
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    err.textContent = "";
-    const btn = form.querySelector("[type=submit]");
-    btn.disabled = true;
-    try {
-      await saveNick(input.value);
-      if (then === "join") {
-        await join();
-        await openList();
-      } else {
-        closeModal(true);
-        refreshAll();
-      }
-    } catch (ex) {
-      err.textContent = ex.message;
-      btn.disabled = false;
-    }
-  });
-}
-
 async function startJoin() {
-  if (!me) return openSignIn();
-  if (!nick) return showNickForm({ then: "join" });
-  ensureModal().querySelector(".lb-body").innerHTML =
-    `<p class="lb-empty">Joining…</p>`;
-  try {
-    await join();
-    await openList();
-  } catch (ex) {
-    ensureModal().querySelector(".lb-body").innerHTML =
-      `<h2>Puzzle leaderboard</h2><p class="lb-empty">${esc(ex.message)}</p>`;
-  }
+  if (!me) return openSignIn(); // the account window asks for the name, then the player is added automatically
+  autoJoin();
 }
 
 async function onClick(e) {
@@ -710,12 +578,7 @@ async function onClick(e) {
     paintDialog();
   } else if (a === "signin") openSignIn();
   else if (a === "join") startJoin();
-  else if (a === "skip") {
-    try {
-      sessionStorage.setItem("azurite-nick-asked", "1");
-    } catch {}
-    closeModal();
-  } else if (a === "leave") {
+  else if (a === "leave") {
     if (
       confirm(
         "Remove yourself from the leaderboard? Your nickname stays yours.",
@@ -734,148 +597,11 @@ async function onClick(e) {
 function refreshAll() {
   renderHomeCard();
   updatePuzzleBtn();
-  if (modal && !modal.querySelector(".lb-form")) openList();
+  if (modal) openList();
 }
 export function refreshLeaderboard() {
   renderHomeCard();
   updatePuzzleBtn();
-}
-
-// ------------------------------------------------------------ name step of "Create account"
-// Pressing "Create account" closes the sign-in window and opens the same "Choose your name" window.
-// After a valid, free name the account is created with the e-mail and password already typed.
-let awaitingSignup = false;
-function initSignupName() {
-  const btn = document.getElementById("account-signup");
-  const email = document.getElementById("account-email");
-  const pass = document.getElementById("account-password");
-  if (!btn || !email || btn.dataset.lbNameStep) return;
-  btn.dataset.lbNameStep = "1";
-  const msg = document.getElementById("account-message");
-  const say = (t, st = "error") => {
-    if (msg) {
-      msg.textContent = t;
-      msg.dataset.state = st;
-    }
-  };
-  const accountModal = () => document.getElementById("account-modal");
-  const setPend = (v) => {
-    try {
-      sessionStorage.setItem(PEND_KEY, v);
-    } catch {}
-  };
-  let bypass = false;
-
-  function reopenAccount(text) {
-    closeModal(true);
-    const m = accountModal();
-    if (m) m.hidden = false;
-    if (text) say(text);
-  }
-
-  function showSignupName() {
-    const m = ensureModal();
-    const xBtn = m.querySelector(".lb-x");
-    if (xBtn) xBtn.style.display = "none";
-    m.querySelector(".lb-body").innerHTML = `<h2>Choose your name</h2>
-      <p class="lb-sub">This is the name other players see. It is unique, 3 to 16 letters, numbers or underscores. Your real name and e-mail stay private.</p>
-      <form class="lb-form" novalidate>
-        <label for="lb-name">Name</label>
-        <input id="lb-name" maxlength="16" autocomplete="off" placeholder="e.g. Numan_TR" />
-        <div class="lb-err" role="alert"></div>
-        <div class="lb-actions"><button type="button" class="lb-btn ghost" data-lb-back>Back</button>
-        <button type="submit" class="lb-btn">Create account</button></div>
-      </form>`;
-    const form = m.querySelector(".lb-form");
-    const input = form.querySelector("input");
-    const err = form.querySelector(".lb-err");
-    input.focus();
-    form
-      .querySelector("[data-lb-back]")
-      .addEventListener("click", () => reopenAccount(""));
-    form.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      err.textContent = "";
-      const name = input.value.trim();
-      if (!NAME_RE.test(name)) {
-        err.textContent = "Use 3 to 16 letters, numbers or underscores.";
-        return;
-      }
-      const sbtn = form.querySelector("[type=submit]");
-      sbtn.disabled = true;
-      try {
-        ensure();
-        const taken = await getDoc(doc(db, "usernames", name.toLowerCase()));
-        if (taken.exists()) {
-          err.textContent = "That name is taken. Try another one.";
-          sbtn.disabled = false;
-          return;
-        }
-      } catch {
-        /* offline: the check is repeated after sign-up */
-      }
-      setPend(name);
-      awaitingSignup = true;
-      closeModal(true);
-      bypass = true;
-      btn.click(); // creates the account with the typed e-mail and password
-    });
-  }
-
-  btn.addEventListener(
-    "click",
-    (e) => {
-      if (bypass) {
-        bypass = false;
-        return;
-      } // let the normal sign-up run
-      e.stopImmediatePropagation();
-      const em = email.value.trim();
-      if (!em) {
-        say("Enter your e-mail address.");
-        email.focus();
-        return;
-      }
-      if (!EMAIL_RE.test(em) || em.length > 254) {
-        say(
-          "That e-mail address does not look right. Example: name@example.com",
-        );
-        email.focus();
-        return;
-      }
-      if (!pass?.value) {
-        say("Enter a password.");
-        pass?.focus();
-        return;
-      }
-      if (pass.value.length < 6) {
-        say("Password must be at least 6 characters.");
-        return;
-      }
-      const m = accountModal();
-      if (m) m.hidden = true;
-      showSignupName();
-    },
-    true,
-  );
-
-  // If creating the account fails (e-mail already used, ...), go back to the sign-in window with the reason.
-  try {
-    onCloudChange((st) => {
-      if (!awaitingSignup) return;
-      if (st.state === "error") {
-        awaitingSignup = false;
-        try {
-          sessionStorage.removeItem(PEND_KEY);
-        } catch {}
-        reopenAccount(st.message || "Could not create the account.");
-      } else if (st.state === "synced" || st.state === "syncing") {
-        awaitingSignup = false;
-      }
-    });
-  } catch {}
-
-  // Google: ask for the name right after sign-in (see onAuthStateChanged below).
 }
 
 // ------------------------------------------------------------ init
@@ -884,7 +610,6 @@ export function initLeaderboard(opts = {}) {
   if (opts.getSolved) getSolved = opts.getSolved;
   mountHome();
   mountPuzzleButton();
-  initSignupName();
   try {
     onCloudChange((st) => {
       cloudState = st.state;
@@ -902,48 +627,9 @@ export function initLeaderboard(opts = {}) {
     onAuthStateChanged(auth, async (u) => {
       me = u || null;
       await loadMine();
-      await loadNick();
       if (mine) lbPush();
       refreshAll();
-      if (!me) return;
-      watchProfile();
-      // keep the account's display name equal to the chosen name
-      if (nick && me.displayName !== nick) {
-        try {
-          await updateProfile(me, { displayName: nick });
-        } catch {}
-      }
-      applyNickToProfile();
-      autoJoin();
-      const joining = pendingJoinAt && Date.now() - pendingJoinAt < 10 * 60_000;
-      pendingJoinAt = 0;
-      if (!nick) {
-        // 1) A name typed into the sign-up form (or before "Continue with Google") is saved automatically.
-        let pend = null;
-        try {
-          pend = sessionStorage.getItem(PEND_KEY);
-          sessionStorage.removeItem(PEND_KEY);
-        } catch {}
-        if (pend) {
-          try {
-            await saveNick(pend);
-            refreshAll();
-            if (joining) startJoin();
-            return;
-          } catch {
-            /* taken in the meantime: ask again below */
-          }
-        }
-        // 2) Otherwise ask (Google sign-in, or accounts made before names existed).
-        //    Every account must choose a name: it cannot be skipped.
-        if (!nickLoadFailed)
-          showNickForm({ then: joining ? "join" : null, skippable: false });
-      } else {
-        try {
-          sessionStorage.removeItem(PEND_KEY);
-        } catch {}
-        if (joining && !mine) startJoin();
-      }
+      autoJoin(); // joins as soon as the account has a name (the name window is in account-ui.js)
     });
   } catch (e) {
     console.warn("[leaderboard] init failed", e);

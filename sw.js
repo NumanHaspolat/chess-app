@@ -53,6 +53,7 @@ const CORE = [
   "./src/settings.js",
   "./src/srs.js",
   "./src/toast.js",
+  "./src/nav-groups.js",
   // icons, pieces, sounds, engine
   "./assets/icons/icon-192.png",
   "./assets/icons/icon-512.png",

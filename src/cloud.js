@@ -17,6 +17,7 @@ import {
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
   signOut,
+  updateProfile,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
   getFirestore,
@@ -25,6 +26,9 @@ import {
   getDocs,
   setDoc,
   deleteDoc,
+  getDoc,
+  writeBatch,
+  serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -99,6 +103,112 @@ function setStatus(state, message = "") {
 export function onCloudChange(fn) {
   listeners.add(fn);
   fn(status, user);
+}
+
+// ---------------------------------------------------------------- player name
+// Chosen when the account is created (or right after the first Google sign-in) and unique:
+//   usernames/{lowercase}        { uid, t }   reserves the name
+//   users/{uid}/meta/profile     { name, t }  the account's own copy
+// It also becomes the account's display name, so every screen shows it instead of the e-mail / Google name.
+export const NAME_RE = /^[A-Za-z0-9_]{3,16}$/;
+let nick = null;
+let nickLoaded = false;
+let nickFail = false; // could not read the name (offline): do not force the name window
+let nameBusy = false; // sign-up in progress: the name is being saved
+export const getNick = () => nick;
+export const nickFailed = () => nickFail;
+export const nickReady = () => nickLoaded && !nameBusy;
+
+const emit = () => listeners.forEach((fn) => fn(status, user));
+
+async function loadNick() {
+  const u = auth?.currentUser;
+  if (!u) return;
+  nickFail = false;
+  try {
+    const s = await getDoc(doc(db, "users", u.uid, "meta", "profile"));
+    if (s.exists() && s.data().name) nick = s.data().name;
+    if (!nick) {
+      // players who joined the leaderboard before this existed
+      const lb = await getDoc(doc(db, "leaderboard", u.uid));
+      if (lb.exists() && lb.data().name) nick = lb.data().name;
+    }
+  } catch {
+    nickFail = true;
+  }
+  nickLoaded = true;
+  if (nick && u.displayName !== nick) {
+    try {
+      await updateProfile(u, { displayName: nick });
+    } catch {}
+  }
+  emit();
+}
+
+// Resolves with the name once it is known (or after a few seconds).
+export function whenNickReady() {
+  return new Promise((resolve) => {
+    const t = setInterval(() => {
+      if (nickReady()) {
+        clearInterval(t);
+        resolve(nick);
+      }
+    }, 100);
+    setTimeout(() => {
+      clearInterval(t);
+      resolve(nick);
+    }, 5000);
+  });
+}
+
+// Returns an error message, or null when the name is valid and free.
+export async function checkName(raw) {
+  const name = String(raw || "").trim();
+  if (!NAME_RE.test(name))
+    return "Use 3 to 16 letters, numbers or underscores.";
+  try {
+    const s = await getDoc(doc(db, "usernames", name.toLowerCase()));
+    if (s.exists() && s.data().uid !== auth?.currentUser?.uid)
+      return "That name is taken. Try another one.";
+  } catch {
+    /* offline: the database rules still reject a taken name */
+  }
+  return null;
+}
+
+export async function saveName(raw) {
+  const u = auth?.currentUser;
+  if (!u) throw new Error("Sign in first.");
+  const err = await checkName(raw);
+  if (err) throw new Error(err);
+  const name = String(raw).trim();
+  const lower = name.toLowerCase();
+  const own = (await getDoc(doc(db, "usernames", lower))).exists(); // already reserved by this account
+  const batch = writeBatch(db);
+  if (!own)
+    batch.set(doc(db, "usernames", lower), {
+      uid: u.uid,
+      t: serverTimestamp(),
+    });
+  batch.set(doc(db, "users", u.uid, "meta", "profile"), {
+    name,
+    t: Date.now(),
+  });
+  try {
+    await batch.commit();
+  } catch (e) {
+    throw new Error(
+      e?.code === "permission-denied"
+        ? "That name is taken or not allowed."
+        : "Could not save the name. Check your connection.",
+    );
+  }
+  nick = name;
+  nickFail = false;
+  try {
+    await updateProfile(u, { displayName: name });
+  } catch {}
+  emit(); // the account panel and the leaderboard pick the name up
 }
 
 const docId = (key) => encodeURIComponent(key);
@@ -251,12 +361,35 @@ export async function signInEmail(email, password) {
     setStatus("error", nice(e));
   }
 }
-export async function signUpEmail(email, password) {
+// The sign-up window passes the chosen name; the account and the name are created together.
+// Returns true when the account was created.
+export async function signUpEmail(email, password, name) {
+  if (name !== undefined) {
+    const err = await checkName(name);
+    if (err) {
+      setStatus("error", err);
+      return false;
+    }
+  }
+  nameBusy = true;
   try {
     await createUserWithEmailAndPassword(auth, email, password);
   } catch (e) {
+    nameBusy = false;
     setStatus("error", nice(e));
+    return false;
   }
+  if (name) {
+    try {
+      await saveName(name);
+    } catch (e) {
+      // e.g. someone took the name a second ago: the account exists, the name window opens again
+      setStatus("error", `Account created. ${e.message}`);
+    }
+  }
+  nameBusy = false;
+  emit();
+  return true;
 }
 export async function resetPassword(email) {
   try {
@@ -300,7 +433,13 @@ export function initCloud() {
       if (owner && owner !== u.uid) wipeLocal();
       rawSet.call(localStorage, OWNER_KEY, u.uid);
       fullSync();
-    } else setStatus("signed-out", "");
+      loadNick();
+    } else {
+      nick = null;
+      nickLoaded = false;
+      nickFail = false;
+      setStatus("signed-out", "");
+    }
   });
   window.addEventListener("online", () => {
     if (user) pushDirty();

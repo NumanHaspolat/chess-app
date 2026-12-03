@@ -85,15 +85,39 @@
       </button>
 
       <nav class="nav-links">
-        <a href="#play" class="nav-link active">Play</a>
-        <a href="#bot" class="nav-link">Vs Computer</a>
+        <div class="nav-group" data-group="play">
+          <button
+            type="button"
+            class="nav-group-btn"
+            aria-haspopup="true"
+            aria-expanded="false"
+          >
+            Play
+          </button>
+          <div class="nav-drop">
+            <a href="#play" class="nav-link active">Play</a>
+            <a href="#bot" class="nav-link">Vs Computer</a>
+          </div>
+        </div>
         <a href="#analyse" class="nav-link">Analyse</a>
-        <a href="#puzzles" class="nav-link">Puzzles</a>
-        <a href="#openings" class="nav-link">Openings</a>
-        <a href="#repertoire" class="nav-link">My Repertoire</a>
-        <a href="#review" class="nav-link"
-          >Review<span class="nav-badge" id="nav-review-badge" hidden></span
-        ></a>
+        <div class="nav-group" data-group="study">
+          <button
+            type="button"
+            class="nav-group-btn"
+            aria-haspopup="true"
+            aria-expanded="false"
+          >
+            Study
+          </button>
+          <div class="nav-drop">
+            <a href="#puzzles" class="nav-link">Puzzles</a>
+            <a href="#openings" class="nav-link">Openings</a>
+            <a href="#repertoire" class="nav-link">My Repertoire</a>
+            <a href="#review" class="nav-link"
+              >Review<span class="nav-badge" id="nav-review-badge" hidden></span
+            ></a>
+          </div>
+        </div>
         <a href="#profile" class="nav-link">Profile</a>
         <span class="nav-indicator"></span>
       </nav>

@@ -8893,3 +8893,152 @@ html.lite .bot-result-card {
   user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
+
+/* ===== Navbar groups (Play / Study dropdowns) ===== */
+.nav-group {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+button.nav-group-btn {
+  position: relative;
+  padding: 9px 14px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 1rem;
+  cursor: pointer;
+  transform: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+button.nav-group-btn::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 0.2s ease;
+}
+.nav-group.open > .nav-group-btn::after {
+  transform: translateY(1px) rotate(-135deg);
+}
+button.nav-group-btn:hover,
+.nav-group.open > .nav-group-btn {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+  transform: none;
+}
+.nav-group.has-active > .nav-group-btn {
+  color: var(--accent-strong);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+/* due-review dot on the Study tab */
+.nav-group:has(#nav-review-badge:not([hidden])) > .nav-group-btn {
+  box-shadow: inset 0 0 0 0 transparent;
+}
+.nav-group:has(#nav-review-badge:not([hidden])) > .nav-group-btn::before {
+  content: "";
+  position: absolute;
+  top: 7px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-strong);
+}
+
+@media (min-width: 1201px) {
+  .nav-drop {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    min-width: 190px;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    background: color-mix(in srgb, var(--panel) 94%, transparent);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    backdrop-filter: blur(14px) saturate(140%);
+    border: 1px solid var(--panel-border);
+    border-radius: 12px;
+    box-shadow: 0 16px 36px rgba(0, 0, 0, 0.45);
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-6px);
+    transition:
+      opacity 0.15s ease,
+      transform 0.18s ease,
+      visibility 0s linear 0.18s;
+    z-index: 600;
+  }
+  /* invisible bridge so hover doesn't drop in the 6px gap */
+  .nav-drop::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: -8px;
+    height: 8px;
+  }
+  .nav-group.open > .nav-drop,
+  .nav-group:has(:focus-visible) > .nav-drop {
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+    transition-delay: 0s;
+  }
+  @media (hover: hover) {
+    .nav-group:hover > .nav-drop {
+      opacity: 1;
+      visibility: visible;
+      transform: none;
+      transition-delay: 0s;
+    }
+  }
+  .nav-drop .nav-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 12px;
+    white-space: nowrap;
+  }
+}
+
+/* hamburger menu: flatten groups into titled sections */
+@media (max-width: 1200px) {
+  .nav-group {
+    display: contents;
+  }
+  button.nav-group-btn {
+    display: block;
+    width: 100%;
+    margin-top: 6px;
+    padding: 6px 14px 2px;
+    text-align: right;
+    font-size: 0.68rem;
+    letter-spacing: 1.2px;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    opacity: 0.7;
+    background: transparent;
+    pointer-events: none;
+    cursor: default;
+  }
+  button.nav-group-btn::after,
+  button.nav-group-btn::before {
+    display: none !important;
+  }
+  .nav-drop {
+    display: contents;
+  }
+  .navbar .nav-links.open .nav-link {
+    transition-delay: 0.06s;
+  }
+}

@@ -35,7 +35,7 @@ const TOPICS = [
   {
     id: "board",
     title: "Using the board",
-    lead: "The same board controls work on Play, Vs Computer, Puzzles, Learn/Train and My Repertoire.",
+    lead: "The same board controls work on Explorer, Vs Computer, Puzzles, Learn/Train and My Repertoire.",
     items: [
       [
         "Move a piece",
@@ -77,7 +77,7 @@ const TOPICS = [
   },
   {
     id: "play",
-    title: "Play (free board)",
+    title: "Explorer (free board)",
     lead: "A free board where you can set up and explore positions with live engine help.",
     items: [
       ["Both sides", "Move pieces for White and Black to explore any idea."],

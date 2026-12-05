@@ -8,7 +8,7 @@
 //
 // HOW TO RELEASE: whenever you add or rename a file, add it to CORE below and bump VERSION.
 // A new VERSION deletes the old cache, so nobody is stuck on stale files.
-const VERSION = "chexel-v7";
+const VERSION = "chexel-v8";
 const CORE = [
   "./",
   "./index.html",
@@ -20,12 +20,12 @@ const CORE = [
   "./feedback.js",
   "./help.js",
   "./mastery.js",
-  "./piece-tint.js",
   "./popup-x.js",
   "./roadmap.js",
   "./study-review.js",
   "./perf-lite.js",
   "./polish.js",
+  "./leaderboard.js",
   // src modules
   "./src/account-ui.js",
   "./src/arrows.js",
@@ -39,6 +39,14 @@ const CORE = [
   "./src/eval-cache.js",
   "./src/extras.js",
   "./src/fx.js",
+  "./src/i18n.js",
+  "./src/i18n-tr.js",
+  "./src/nav-groups.js",
+  "./src/tr/ui.js",
+  "./src/tr/help.js",
+  "./src/tr/account.js",
+  "./src/tr/game.js",
+  "./src/tr/extras.js",
   "./src/library.js",
   "./src/opening-progress.js",
   "./src/opening-trainer.js",
@@ -53,7 +61,6 @@ const CORE = [
   "./src/settings.js",
   "./src/srs.js",
   "./src/toast.js",
-  "./src/nav-groups.js",
   // icons, pieces, sounds, engine
   "./assets/icons/icon-192.png",
   "./assets/icons/icon-512.png",

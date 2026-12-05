@@ -1,3 +1,4 @@
+import { onLangChange } from "./src/i18n.js";
 import { initNavGroups } from "./src/nav-groups.js";
 import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.0.0/+esm";
 import { createPieceEl, preloadPieces } from "./src/pieces.js";
@@ -2535,8 +2536,9 @@ function updateYouBadge(whitePlayer, blackPlayer, targetUsername) {
     const headers = reportEl.querySelectorAll("h3, .column-title, th, strong");
     headers.forEach((header) => {
       const text = header.textContent.toLowerCase();
+      const colorTr = userColor === "white" ? "beyaz" : "siyah";
       if (
-        text.includes(userColor) &&
+        (text.includes(userColor) || text.includes(colorTr)) &&
         !header.querySelector(".report-you-badge")
       ) {
         const badge = document.createElement("span");
@@ -8702,6 +8704,7 @@ brandLink?.addEventListener("click", (event) => {
 });
 
 try {
+  onLangChange(() => setTimeout(updateNavIndicator, 80));
   initNavGroups(updateNavIndicator);
 } catch (e) {
   console.warn("[nav] init failed", e);

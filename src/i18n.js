@@ -5,6 +5,7 @@
 // replaced. English is always the fallback, so a missing translation just stays English.
 // Dictionary keys may contain {name} placeholders ("Level {n}" -> "Seviye {n}").
 //
+// The default language is English; Turkish is used only after it is chosen in Profile → Settings.
 // Debug: in Turkish mode, window.__i18nMissing() prints the texts that were not translated yet.
 const KEY = "azurite-lang";
 const ATTRS = ["placeholder", "title", "aria-label", "alt"];
@@ -35,10 +36,8 @@ export function getLang() {
 }
 
 function detect() {
-  const saved = safeGet();
-  if (saved === "tr" || saved === "en") return saved;
-  const nav = (navigator.languages && navigator.languages[0]) || navigator.language || "en";
-  return /^tr\b/i.test(nav) ? "tr" : "en";
+  // English unless the player chose Turkish in Settings.
+  return safeGet() === "tr" ? "tr" : "en";
 }
 
 // ---------------------------------------------------------------- dictionary
@@ -62,7 +61,13 @@ function compile(dict) {
     });
     src += esc(k.slice(last));
     const head = k.indexOf("{") > 0 ? k.slice(0, k.indexOf("{")) : "";
-    patterns.push({ re: new RegExp("^" + src + "$", "s"), names, out: v, head, len: k.length });
+    patterns.push({
+      re: new RegExp("^" + src + "$", "s"),
+      names,
+      out: v,
+      head,
+      len: k.length,
+    });
   }
   // longer (more specific) patterns first
   patterns.sort((a, b) => b.len - a.len);
@@ -93,7 +98,8 @@ function tr(text, depth = 0) {
     cache.set(core, out);
   }
   if (out === null) {
-    if (/[A-Za-z]{3}/.test(core) && !/^[\d\s.,:;%+\-–—/()·×#]*$/.test(core)) missing.add(core);
+    if (/[A-Za-z]{3}/.test(core) && !/^[\d\s.,:;%+\-–—/()·×#]*$/.test(core))
+      missing.add(core);
     return text;
   }
   return m[1] + out + m[3];
@@ -143,12 +149,17 @@ function walk(root) {
   if (root.nodeType !== 1) return;
   if (skipped(root)) return;
   doAttrs(root);
-  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
-    acceptNode(n) {
-      if (n.nodeType === 1 && n.matches(SKIP)) return NodeFilter.FILTER_REJECT;
-      return NodeFilter.FILTER_ACCEPT;
+  const w = document.createTreeWalker(
+    root,
+    NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
+    {
+      acceptNode(n) {
+        if (n.nodeType === 1 && n.matches(SKIP))
+          return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      },
     },
-  });
+  );
   let n = w.nextNode();
   while (n) {
     if (n.nodeType === 3) doText(n);
@@ -158,7 +169,10 @@ function walk(root) {
 }
 
 function restore(root) {
-  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  const w = document.createTreeWalker(
+    root,
+    NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
+  );
   let n = w.currentNode;
   while (n) {
     const st = nodeState.get(n);
@@ -167,7 +181,8 @@ function restore(root) {
         if (n.data === st.out) n.data = st.orig;
       } else {
         for (const a of ATTRS)
-          if (st[a] && n.getAttribute(a) === st[a].out) n.setAttribute(a, st[a].orig);
+          if (st[a] && n.getAttribute(a) === st[a].out)
+            n.setAttribute(a, st[a].orig);
       }
       nodeState.delete(n);
     }
@@ -200,7 +215,10 @@ function observe() {
     observer = new MutationObserver((recs) => {
       if (lang !== "tr") return;
       for (const r of recs) {
-        if (r.type === "childList") r.addedNodes.forEach((n) => (n.nodeType === 1 || n.nodeType === 3) && enqueue(n));
+        if (r.type === "childList")
+          r.addedNodes.forEach(
+            (n) => (n.nodeType === 1 || n.nodeType === 3) && enqueue(n),
+          );
         else if (r.type === "characterData") enqueue(r.target);
         else if (r.type === "attributes") enqueue(r.target);
       }
@@ -219,7 +237,8 @@ function observe() {
 // For strings built in JS (rarely needed: the DOM translator already covers visible text).
 export function t(text, vars) {
   let s = lang === "tr" ? tr(String(text)) : String(text);
-  if (vars) s = s.replace(/\{(\w+)\}/g, (_, k) => (k in vars ? vars[k] : `{${k}}`));
+  if (vars)
+    s = s.replace(/\{(\w+)\}/g, (_, k) => (k in vars ? vars[k] : `{${k}}`));
   return s;
 }
 export function onLangChange(fn) {
@@ -264,7 +283,8 @@ function retitle() {
 for (const name of ["alert", "confirm", "prompt"]) {
   const orig = window[name]?.bind(window);
   if (!orig) continue;
-  window[name] = (msg, ...rest) => orig(lang === "tr" ? tr(String(msg ?? "")) : msg, ...rest);
+  window[name] = (msg, ...rest) =>
+    orig(lang === "tr" ? tr(String(msg ?? "")) : msg, ...rest);
 }
 
 // ---------------------------------------------------------------- language picker (Profile -> Settings)
@@ -291,7 +311,11 @@ function mountPicker() {
 
 // other tabs / cloud sync can change the saved language
 window.addEventListener("storage", (e) => {
-  if (e.key === KEY && (e.newValue === "tr" || e.newValue === "en") && e.newValue !== lang)
+  if (
+    e.key === KEY &&
+    (e.newValue === "tr" || e.newValue === "en") &&
+    e.newValue !== lang
+  )
     setLang(e.newValue, { save: false });
 });
 
@@ -309,5 +333,6 @@ export async function initI18n() {
   observe();
   await setLang(detect(), { save: false });
 }
-if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initI18n);
+if (document.readyState === "loading")
+  document.addEventListener("DOMContentLoaded", initI18n);
 else initI18n();

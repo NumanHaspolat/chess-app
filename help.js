@@ -101,6 +101,10 @@ const TOPICS = [
     lead: "Play a friend over the internet on the normal board, with Lichess-style time controls.",
     items: [
       [
+        "Quick match",
+        "Pick a time control and press Find opponent. You are paired with the next player who wants the same time, or you can tap a game in the Open games list to join it right away.",
+      ],
+      [
         "Create a game",
         "Pick a time control (for example 5+3 = 5 minutes plus 3 seconds per move) and your colour, then press Create game. No account is needed: guests just type a name.",
       ],

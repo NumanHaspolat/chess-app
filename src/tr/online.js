@@ -67,6 +67,34 @@ export default {
   "You are {c}": "Sen {c} oynuyorsun",
   spectating: "izleniyor",
   Abort: "İptal et",
+  "Quick match": "Hızlı eşleşme",
+  "Play a friend": "Arkadaşla oyna",
+  "Find opponent": "Rakip bul",
+  "Looking for an opponent…": "Rakip aranıyor…",
+  "Get paired with whoever is looking for the same time control.":
+    "Aynı süreyi arayan biriyle otomatik eşleş.",
+  "Create a game and send your friend the link or the QR code.":
+    "Bir oyun oluştur, arkadaşına bağlantıyı ya da QR kodu gönder.",
+  Casual: "Dostane",
+  "Open games": "Açık oyunlar",
+  "No open games right now. Hit “Find opponent” and wait here, or invite a friend.":
+    "Şu an açık oyun yok. “Rakip bul”a bas ve bekle ya da bir arkadaşını davet et.",
+  "That game is gone": "Bu oyun artık yok",
+  "Somebody was faster. Pick another one.":
+    "Biri senden hızlı davrandı. Başka birini seç.",
+  "Searching for an opponent…": "Rakip aranıyor…",
+  "Cancel search": "Aramayı iptal et",
+  "Invite a friend instead": "Onun yerine arkadaşını davet et",
+  WhatsApp: "WhatsApp",
+  Telegram: "Telegram",
+  "Keep this page open.": "Bu sayfayı açık tut.",
+  "You will be paired automatically with the next player who wants {t}. Keep this page open.":
+    "{t} isteyen bir sonraki oyuncuyla otomatik eşleşeceksin. Bu sayfayı açık tut.",
+  Opponent: "Rakip",
+  You: "Sen",
+  Spectating: "İzleyici",
+  "Connection lost": "Bağlantı koptu",
+  "Back online": "Tekrar bağlandın",
   "Offer draw": "Beraberlik teklif et",
   "Offer draw ({n}s)": "Beraberlik teklif et ({n}s)",
   "offers a draw": "beraberlik teklif ediyor",
@@ -108,6 +136,8 @@ export default {
   "Online play": "Online oyun",
   "Play a friend over the internet on the normal board, with Lichess-style time controls.":
     "Normal tahtada, Lichess tarzı süre kontrolleriyle internet üzerinden bir arkadaşınla oyna.",
+  "Pick a time control and press Find opponent. You are paired with the next player who wants the same time, or you can tap a game in the Open games list to join it right away.":
+    "Bir süre kontrolü seç ve Rakip bul'a bas. Aynı süreyi isteyen bir sonraki oyuncuyla eşleşirsin ya da Açık oyunlar listesinden bir oyuna dokunup hemen katılabilirsin.",
   "Create a game": "Oyun oluştur",
   "Pick a time control (for example 5+3 = 5 minutes plus 3 seconds per move) and your colour, then press Create game. No account is needed: guests just type a name.":
     "Bir süre kontrolü seç (örneğin 5+3 = 5 dakika ve hamle başına 3 saniye) ve rengini belirle, sonra Oyun oluştur'a bas. Hesap gerekmez: misafirler sadece bir isim yazar.",

@@ -25,8 +25,14 @@ import {
   getFirestore,
   doc,
   getDoc,
+  getDocs,
   setDoc,
   updateDoc,
+  deleteDoc,
+  collection,
+  query,
+  where,
+  limit,
   onSnapshot,
   runTransaction,
   serverTimestamp,
@@ -113,6 +119,10 @@ function freshState() {
     claimTimer: null,
     shownResult: false,
     pending: null, // join info loaded from a link
+    searchStart: 0, // Date.now() when a quick-match search began
+    hb: null, // heartbeat interval keeping my open seek alive
+    switching: false, // joining another seeker's game (tie-break)
+    lastOfferAt: 0,
   };
 }
 
@@ -224,6 +234,12 @@ function fmtClock(ms) {
 }
 const colorName = (c) => (c === "w" ? "White" : "Black");
 const other = (c) => (c === "w" ? "b" : "w");
+const msOf = (t) => (t?.toMillis ? t.toMillis() : Number(t) || Date.now());
+// Matchmaking key: same key = may be paired. A future rated mode just adds "rated" here (and a rating window).
+const matchKey = (tc, rated = false) =>
+  `${tc.base}+${tc.inc}|${rated ? "rated" : "casual"}`;
+const SEEK_FRESH = 150000; // a seek older than this is treated as gone
+const SEEK_BEAT = 30000;
 const linkFor = (id) => `${location.origin}${location.pathname}#online/${id}`;
 
 // ------------------------------------------------------------------ board helpers
@@ -373,6 +389,11 @@ function drawWait() {
 }
 function tick() {
   if (!S.doc) return;
+  const st = $("ol-search-t");
+  if (st && S.searchStart) {
+    const sec = Math.floor((Date.now() - S.searchStart) / 1000);
+    st.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+  }
   document.querySelectorAll("[data-ol-clock]").forEach((el) => {
     const c = el.dataset.olClock;
     const v = liveClock(c);
@@ -452,6 +473,15 @@ function onSnap(snap) {
   const phaseChanged = phase !== S.phase;
   S.phase = phase;
 
+  // quick-match: keep my seek alive while I wait, remove it once the game started or ended
+  if (phase === "waiting" && d.seek && d.host === uid) {
+    if (!S.searchStart) S.searchStart = Date.now();
+    startBeat();
+  } else if (S.hb || (d.seek && d.host === uid && prev?.status === "waiting")) {
+    stopBeat();
+    dropSeek(S.id);
+  }
+
   // clocks: new data from the server
   const clkChanged =
     !prev ||
@@ -513,6 +543,7 @@ function onSnap(snap) {
       rebuildBoard();
     }
     if (phase === "playing" && (phaseChanged || !prev)) startTimer();
+    if (phase === "waiting" && d.seek && !timer) startTimer();
     if (phase === "over" && !S.shownResult) {
       S.shownResult = true;
       S.premoves = [];
@@ -623,18 +654,21 @@ function showResult() {
 }
 
 // ------------------------------------------------------------------ actions
-async function createGame({ name, guest, base, inc, color }) {
+async function createGame({ name, guest, base, inc, color, seek = false }) {
   await ready();
   const id = newId();
   const me = color === "r" ? (Math.random() < 0.5 ? "w" : "b") : color;
   const ms = base * 1000;
   await setDoc(gameRef(id), {
-    v: 1,
+    v: 2,
+    mode: "casual", // later: "rated" (players[x].rating + rating window in the seek)
+    rated: false,
+    seek,
     status: "waiting",
     host: uid,
     createdAt: serverTimestamp(),
     tc: { base, inc },
-    players: { [me]: { uid, name, guest } },
+    players: { [me]: { uid, name, guest, rating: null } },
     moves: [],
     clk: { w: ms, b: ms },
     drawOffer: null,
@@ -658,12 +692,179 @@ async function joinGame(id, { name, guest }) {
     if (d.players?.[other(free)]?.uid === uid)
       throw new Error("You cannot join your own game.");
     tx.update(gameRef(id), {
-      [`players.${free}`]: { uid, name, guest },
+      [`players.${free}`]: { uid, name, guest, rating: null },
       status: "active",
       startedAt: serverTimestamp(),
       lastAt: serverTimestamp(),
     });
   });
+}
+
+// ------------------------------------------------------------------ matchmaking (open seeks)
+// A "seek" is a public note "I wait in game X with this time control": seeks/{gameId}.
+// Quick match = look for a fresh seek with the same key and join its game; if there is none, publish my own.
+// No server code is needed: joining is the same transaction as joining by link, so a rating or a
+// Cloud-Function matcher can replace this later without touching the game itself.
+let OPEN = []; // fresh seeks of other players
+let openUnsub = null;
+const seekRef = (id) => doc(db, "seeks", id);
+const seekFresh = (s) => Date.now() - msOf(s.createdAt) < SEEK_FRESH;
+
+async function publishSeek(id, { name, guest, base, inc }) {
+  await setDoc(seekRef(id), {
+    gameId: id,
+    uid,
+    name,
+    guest,
+    tc: { base, inc },
+    tcKey: matchKey({ base, inc }),
+    rated: false,
+    rating: null,
+    createdAt: serverTimestamp(),
+  });
+}
+async function dropSeek(id) {
+  if (!id || !db) return;
+  try {
+    await deleteDoc(seekRef(id));
+  } catch {}
+}
+function stopBeat() {
+  clearInterval(S.hb);
+  S.hb = null;
+}
+function startBeat() {
+  if (S.hb || !S.id) return;
+  const id = S.id;
+  S.hb = setInterval(() => {
+    updateDoc(seekRef(id), { createdAt: serverTimestamp() }).catch(() => {});
+  }, SEEK_BEAT);
+}
+
+async function quickMatch(nm) {
+  const p = prefs();
+  const { base, inc } = p;
+  await ready();
+  const key = matchKey({ base, inc });
+  let list = [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, "seeks"), where("tcKey", "==", key), limit(15)),
+    );
+    snap.forEach((d) => list.push(d.data()));
+  } catch (e) {
+    console.warn("[online] seek query failed", e?.code || e);
+  }
+  list = list
+    .filter((x) => x.uid !== uid && seekFresh(x))
+    .sort((a, b) => msOf(a.createdAt) - msOf(b.createdAt));
+  for (const c of list) {
+    try {
+      await joinGame(c.gameId, nm);
+      history.replaceState(null, "", `#online/${c.gameId}`);
+      listen(c.gameId);
+      return;
+    } catch {
+      /* taken meanwhile: try the next one */
+    }
+  }
+  const id = await createGame({ ...nm, base, inc, color: "r", seek: true });
+  try {
+    await publishSeek(id, { ...nm, base, inc });
+  } catch (e) {
+    console.warn("[online] could not publish the seek", e?.code || e);
+  }
+  S.searchStart = Date.now();
+  history.replaceState(null, "", `#online/${id}`);
+  listen(id);
+}
+
+async function joinOpen(gameId) {
+  const nm = readName();
+  try {
+    await joinGame(gameId, nm);
+    history.replaceState(null, "", `#online/${gameId}`);
+    listen(gameId);
+  } catch (e) {
+    OPEN = OPEN.filter((x) => x.gameId !== gameId);
+    paintOpen();
+    toast({
+      title: "That game is gone",
+      text: "Somebody was faster. Pick another one.",
+      kind: "info",
+    });
+  }
+}
+
+// two players searching at the same moment would never meet: the one with the larger game id joins the other
+function tieBreak() {
+  if (S.phase !== "waiting" || !S.doc?.seek || S.switching || !S.id) return;
+  const key = matchKey(S.doc.tc);
+  const c = OPEN.filter((x) => x.tcKey === key && x.gameId < S.id).sort(
+    (a, b) => msOf(a.createdAt) - msOf(b.createdAt),
+  )[0];
+  if (!c) return;
+  S.switching = true;
+  const mine = S.id;
+  joinGame(c.gameId, readName())
+    .then(async () => {
+      await dropSeek(mine);
+      await updateDoc(gameRef(mine), {
+        status: "over",
+        result: "*",
+        reason: "cancelled",
+      }).catch(() => {});
+      history.replaceState(null, "", `#online/${c.gameId}`);
+      resetBoardForNew();
+      listen(c.gameId);
+    })
+    .catch(() => {
+      S.switching = false;
+    });
+}
+
+function watchOpen(want) {
+  if (want && !openUnsub) {
+    ensure();
+    openUnsub = onSnapshot(
+      query(collection(db, "seeks"), limit(40)),
+      (snap) => {
+        const out = [];
+        snap.forEach((d) => out.push(d.data()));
+        OPEN = out.filter((x) => x.uid !== uid && seekFresh(x));
+        paintOpen();
+        tieBreak();
+      },
+      () => {
+        OPEN = [];
+        paintOpen();
+      },
+    );
+  } else if (!want && openUnsub) {
+    openUnsub();
+    openUnsub = null;
+    OPEN = [];
+  }
+}
+
+function openRows() {
+  const rows = OPEN.slice()
+    .sort((a, b) => msOf(b.createdAt) - msOf(a.createdAt))
+    .slice(0, 12);
+  if (!rows.length)
+    return `<p class="ol-empty">No open games right now. Hit “Find opponent” and wait here, or invite a friend.</p>`;
+  return rows
+    .map(
+      (r) =>
+        `<button type="button" class="ol-row cat-${tcCategory(r.tc).toLowerCase()}" data-seek="${esc(r.gameId)}">
+          <span class="ol-row-name">${esc(r.name)}${r.guest ? ' <em class="ol-guest">guest</em>' : ""}</span>
+          <b>${esc(tcLabel(r.tc))}</b><small>${tcCategory(r.tc)}</small></button>`,
+    )
+    .join("");
+}
+function paintOpen() {
+  const el = $("ol-open");
+  if (el) el.innerHTML = openRows();
 }
 
 function listen(id) {
@@ -684,6 +885,9 @@ function listen(id) {
 
 function resetToLobby() {
   S.unsub?.();
+  if (S.doc?.seek && S.doc.status === "waiting" && S.doc.host === uid)
+    dropSeek(S.id);
+  stopBeat();
   clearTimeout(S.claimTimer);
   stopTimer();
   paintOffer(null);
@@ -724,8 +928,9 @@ function savePrefs(p) {
 function renderPanel() {
   if (!panel) return;
   panel.hidden = !pageOpen;
-  if (!pageOpen) return;
+  if (!pageOpen) return watchOpen(false);
   const d = S.doc;
+  watchOpen(S.phase === "lobby" || (S.phase === "waiting" && !!d?.seek));
   if (S.phase !== "playing" && S.phase !== "over") paintOffer(null);
   if (S.phase === "over") paintOffer(null);
   if (S.phase === "lobby") return renderLobby();
@@ -752,6 +957,7 @@ function readName(idPrefix = "ol") {
 
 function renderLobby() {
   const p = prefs();
+  const mode = p.mode === "friend" ? "friend" : "quick";
   const isPreset = (m, i) => p.base === m * 60 && p.inc === i;
   const anyPreset = PRESETS.some((g) =>
     g.list.some(([m, i]) => isPreset(m, i)),
@@ -766,21 +972,9 @@ function renderLobby() {
   const mi = nearest(MIN_LADDER, Math.round(p.base / 60));
   const ii = nearest(INC_LADDER, p.inc);
   const cur = { base: p.base, inc: p.inc };
-  panel.innerHTML = `<h2>Play online</h2>
-    <p class="ol-lead">Play a friend on the same board. Create a game and send them the link or the QR code.</p>
-    ${nameField()}
-    <label>Time control</label>
-    <div class="ol-sum"><strong id="ol-sum-t">${p.base / 60}+${p.inc}</strong><span id="ol-sum-c">${tcCategory(cur)}</span></div>
-    <div class="ol-grid">${tiles}
-      <button type="button" class="ol-tile cat-custom${custom ? " on" : ""}" data-tc="custom"><b>⚙</b><small>Custom</small></button>
-    </div>
-    <div class="ol-slide" ${custom ? "" : "hidden"}>
-      <div class="ol-slide-row"><span>Minutes per side</span><output id="ol-min-v">${MIN_LADDER[mi]}</output></div>
-      <input id="ol-min" type="range" min="0" max="${MIN_LADDER.length - 1}" step="1" value="${mi}" aria-label="Minutes per side" />
-      <div class="ol-slide-row"><span>Increment (seconds)</span><output id="ol-inc-v">${INC_LADDER[ii]}</output></div>
-      <input id="ol-inc" type="range" min="0" max="${INC_LADDER.length - 1}" step="1" value="${ii}" aria-label="Increment in seconds" />
-    </div>
-    <label>You play</label>
+  const colors =
+    mode === "friend"
+      ? `<label>You play</label>
     <div class="ol-seg">
       ${[
         ["w", "White", "sw-w"],
@@ -792,11 +986,40 @@ function renderLobby() {
             `<button type="button" class="${p.color === k ? "on" : ""}" data-color="${k}"><i class="${c}"></i>${t}</button>`,
         )
         .join("")}
-    </div>
-    <button type="button" id="ol-create" class="bot-primary">Create game</button>
+    </div>`
+      : "";
+  const action =
+    mode === "friend"
+      ? `<button type="button" id="ol-create" class="bot-primary">Create game</button>
     <p id="ol-msg" class="ol-msg" role="status"></p>
     <div class="ol-or"><span>or join with a link</span></div>
+    <div class="ol-join-row"><input id="ol-link" type="text" placeholder="Paste an invite link" autocomplete="off" /><button type="button" id="ol-link-go">Join</button></div>`
+      : `<button type="button" id="ol-quick" class="bot-primary">Find opponent</button>
+    <p id="ol-msg" class="ol-msg" role="status"></p>
+    <div class="ol-or"><span>Open games</span></div>
+    <div id="ol-open" class="ol-open">${openRows()}</div>
+    <div class="ol-or"><span>or join with a link</span></div>
     <div class="ol-join-row"><input id="ol-link" type="text" placeholder="Paste an invite link" autocomplete="off" /><button type="button" id="ol-link-go">Join</button></div>`;
+  panel.innerHTML = `<h2>Play online</h2>
+    <div class="ol-tabs" role="tablist">
+      <button type="button" role="tab" class="${mode === "quick" ? "on" : ""}" data-mode="quick">Quick match</button>
+      <button type="button" role="tab" class="${mode === "friend" ? "on" : ""}" data-mode="friend">Play a friend</button>
+    </div>
+    <p class="ol-lead">${mode === "quick" ? "Get paired with whoever is looking for the same time control." : "Create a game and send your friend the link or the QR code."}</p>
+    ${nameField()}
+    <label>Time control</label>
+    <div class="ol-sum"><strong id="ol-sum-t">${p.base / 60}+${p.inc}</strong><span id="ol-sum-c">${tcCategory(cur)}</span><em>Casual</em></div>
+    <div class="ol-grid">${tiles}
+      <button type="button" class="ol-tile cat-custom${custom ? " on" : ""}" data-tc="custom"><b>⚙</b><small>Custom</small></button>
+    </div>
+    <div class="ol-slide" ${custom ? "" : "hidden"}>
+      <div class="ol-slide-row"><span>Minutes per side</span><output id="ol-min-v">${MIN_LADDER[mi]}</output></div>
+      <input id="ol-min" type="range" min="0" max="${MIN_LADDER.length - 1}" step="1" value="${mi}" aria-label="Minutes per side" />
+      <div class="ol-slide-row"><span>Increment (seconds)</span><output id="ol-inc-v">${INC_LADDER[ii]}</output></div>
+      <input id="ol-inc" type="range" min="0" max="${INC_LADDER.length - 1}" step="1" value="${ii}" aria-label="Increment in seconds" />
+    </div>
+    ${colors}
+    ${action}`;
 }
 
 function renderJoin() {
@@ -819,10 +1042,28 @@ function renderWaiting() {
     qr = qrSvg(url, { size: 190, dark: "#0a1b22", light: "#ffffff" });
   } catch {}
   const canShare = typeof navigator.share === "function";
+  const text = encodeURIComponent("Play chess with me on Chexel");
+  const enc = encodeURIComponent(url);
+  const invite = `<div class="ol-link-row"><input id="ol-url" type="text" readonly value="${esc(url)}" /><button type="button" id="ol-copy">Copy</button>${canShare ? '<button type="button" id="ol-share">Share</button>' : ""}</div>
+    <div class="ol-share-row">
+      <a class="ol-btn" target="_blank" rel="noopener" href="https://wa.me/?text=${text}%20${enc}">WhatsApp</a>
+      <a class="ol-btn" target="_blank" rel="noopener" href="https://t.me/share/url?url=${enc}&text=${text}">Telegram</a>
+    </div>
+    <div class="ol-qr">${qr}<small>Or scan with a phone</small></div>`;
+  const meta = `<p class="ol-meta"><b>${esc(tcLabel(d.tc))}</b> · <span>${tcCategory(d.tc)}</span> · <span>Casual</span></p>`;
+  if (d.seek) {
+    panel.innerHTML = `<h2>Searching for an opponent…</h2>
+      <div class="ol-radar" aria-hidden="true"><i></i><i></i><i></i><b>♞</b></div>
+      <p class="ol-search-time"><span id="ol-search-t">0:00</span></p>
+      ${meta}
+      <p class="ol-lead">You will be paired automatically with the next player who wants ${esc(tcLabel(d.tc))}. Keep this page open.</p>
+      <details class="ol-invite"><summary>Invite a friend instead</summary>${invite}</details>
+      <button type="button" id="ol-cancel" class="ol-danger">Cancel search</button>`;
+    return;
+  }
   panel.innerHTML = `<h2>Waiting for your opponent…</h2>
     <p class="ol-lead">Send this link to a friend. The game starts as soon as they open it.</p>
-    <div class="ol-link-row"><input id="ol-url" type="text" readonly value="${esc(url)}" /><button type="button" id="ol-copy">Copy</button>${canShare ? '<button type="button" id="ol-share">Share</button>' : ""}</div>
-    <div class="ol-qr">${qr}<small>Or scan with a phone</small></div>
+    ${invite}
     <p class="ol-meta"><b>${esc(tcLabel(d.tc))}</b> · <span>${tcCategory(d.tc)}</span> · <span>Your colour:</span> <b>${colorName(S.me)}</b></p>
     <button type="button" id="ol-cancel" class="ol-danger">Cancel game</button>`;
 }
@@ -855,11 +1096,19 @@ function renderGame(d) {
   const early = S.moves.length < 2;
   const offerFromOpp = !over && S.me && d.drawOffer && d.drawOffer !== S.me;
   const offerMine = !over && S.me && d.drawOffer === S.me;
-  const wn = d.players?.w?.name || "?";
-  const bn = d.players?.b?.name || "?";
+  const turn = S.moves.length % 2 === 0 ? "w" : "b";
+  const card = (c, label) => {
+    const p = d.players?.[c];
+    const live = !over && d.status === "active" && turn === c;
+    return `<div class="ol-pcard${live ? " turn" : ""}${label === "you" ? " me" : ""}">
+      <i class="ol-dot c-${c}"></i>
+      <span class="ol-pname">${esc(p?.name || "…")}${p?.guest ? ' <em class="ol-guest">guest</em>' : ""}</span>
+      <span class="ol-pwho">${label === "you" ? "You" : label === "opp" ? "Opponent" : colorName(c)}</span>
+    </div>`;
+  };
   const head = S.me
-    ? `<h2>vs ${esc(opp?.name || "…")}${opp?.guest ? ' <em class="ol-guest">guest</em>' : ""}</h2>`
-    : `<h2>${esc(wn)} vs ${esc(bn)}</h2>`;
+    ? `<div class="ol-players">${card(other(S.me), "opp")}${card(S.me, "you")}</div>`
+    : `<div class="ol-players">${card("w", "")}${card("b", "")}</div>`;
   let actions = "";
   if (S.me && !over) {
     actions = `<div class="learn-controls ol-actions">
@@ -875,7 +1124,7 @@ function renderGame(d) {
   }
   paintOffer(offerFromOpp ? opp?.name || "Opponent" : null);
   panel.innerHTML = `${head}
-    <p class="ol-meta"><b>${esc(tcLabel(d.tc))}</b> · <span>${tcCategory(d.tc)}</span> · <span>friendly</span>${S.me ? ` · <span>Your colour:</span> <b>${colorName(S.me)}</b>` : " · <span>spectating</span>"}</p>
+    <p class="ol-chips"><span class="ol-chip2">${esc(tcLabel(d.tc))}</span><span class="ol-chip2 cat-${tcCategory(d.tc).toLowerCase()}">${tcCategory(d.tc)}</span><span class="ol-chip2">Casual</span>${S.me ? "" : '<span class="ol-chip2">Spectating</span>'}</p>
     <p class="ol-result">${over ? esc(resultText()) : ""}</p>
     ${actions}
     ${!over ? '<p class="ol-hint">Premoves work: move while your opponent is thinking (enable in Settings).</p>' : ""}`;
@@ -890,7 +1139,23 @@ async function handleClick(e) {
     if (msg) msg.textContent = m;
   };
   try {
-    if (t.dataset.tc) {
+    if (t.dataset.mode) {
+      savePrefs({ ...prefs(), mode: t.dataset.mode });
+      renderLobby();
+    } else if (t.id === "ol-quick") {
+      const nm = readName();
+      t.disabled = true;
+      say("Looking for an opponent…");
+      try {
+        await quickMatch(nm);
+      } catch (err) {
+        say(err.message || "Could not start the search.");
+      } finally {
+        t.disabled = false;
+      }
+    } else if (t.dataset.seek) {
+      await joinOpen(t.dataset.seek);
+    } else if (t.dataset.tc) {
       if (t.dataset.tc === "custom") savePrefs({ ...prefs(), custom: true });
       else {
         const [m, i] = t.dataset.tc.split("|").map(Number);
@@ -947,6 +1212,8 @@ async function handleClick(e) {
         })
         .catch(() => {});
     } else if (t.id === "ol-cancel") {
+      stopBeat();
+      await dropSeek(S.id);
       await write({ status: "over", result: "*", reason: "cancelled" });
       resetToLobby();
     } else if (t.dataset.ol) {
@@ -1023,6 +1290,7 @@ async function action(a) {
   }
 }
 function resetBoardForNew() {
+  stopBeat();
   clearTimeout(S.claimTimer);
   S.unsub?.();
   S = freshState();
@@ -1107,6 +1375,13 @@ function leave() {
   if (!pageOpen) return;
   pageOpen = false;
   paintOffer(null);
+  watchOpen(false);
+  if (S.doc?.seek && S.doc.status === "waiting" && S.doc.host === uid) {
+    // do not let a search keep running while nobody is looking at the board
+    dropSeek(S.id);
+    write({ status: "over", result: "*", reason: "cancelled" });
+    resetToLobby();
+  }
   if (overlay) overlay.hidden = true;
   panel.hidden = true;
   document.querySelector("#play")?.classList.remove("online-on");
@@ -1165,6 +1440,20 @@ export function initOnline(c) {
     if (!b) return;
     if (b.dataset.ol === "close") overlay.hidden = true;
     else if (b.dataset.ol) action(b.dataset.ol);
+  });
+
+  // connection lost / back: tell the player, because the clock keeps running for them
+  window.addEventListener("offline", () => {
+    if (pageOpen && S.id)
+      toast({
+        title: "Connection lost",
+        text: "Reconnecting… your clock keeps running.",
+        kind: "info",
+      });
+  });
+  window.addEventListener("online", () => {
+    if (pageOpen && S.id)
+      toast({ title: "Back online", text: "", kind: "info" });
   });
 
   // an invite link opened while the site is already loaded

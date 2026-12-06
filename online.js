@@ -41,6 +41,7 @@ const firebaseConfig = {
   appId: "1:805045246482:web:07e8fb1fb42b65026256cb",
 };
 
+const DRAW_COOLDOWN = 45000; // ms between two draw offers from the same player
 const LAST_KEY = "chexel-online-last"; // not synced to the account on purpose
 const NAME_KEY = "chexel-online-name";
 const PREF_KEY = "chexel-online-prefs";
@@ -365,6 +366,11 @@ function liveClock(color) {
   if (color !== sideToMove()) return S.clk[color];
   return S.clk[color] - (performance.now() - S.turnStartAt);
 }
+function drawWait() {
+  return S.lastOfferAt
+    ? Math.max(0, DRAW_COOLDOWN - (Date.now() - S.lastOfferAt))
+    : 0;
+}
 function tick() {
   if (!S.doc) return;
   document.querySelectorAll("[data-ol-clock]").forEach((el) => {
@@ -377,6 +383,16 @@ function tick() {
       S.doc.status === "active" && sideToMove() === c,
     );
   });
+  const db_ = panel?.querySelector('[data-ol="draw"]');
+  if (db_ && S.doc.drawOffer !== S.me) {
+    const w = drawWait();
+    const label = w > 0 ? `Offer draw (${Math.ceil(w / 1000)}s)` : "Offer draw";
+    db_.disabled = w > 0;
+    if (db_.dataset.src !== label) {
+      db_.dataset.src = label;
+      db_.textContent = label;
+    }
+  }
   if (S.doc.status === "active" && S.moves.length >= 0) {
     const stm = sideToMove();
     if (liveClock(stm) <= 0 && !S.claimTimer && S.me) {
@@ -502,7 +518,12 @@ function onSnap(snap) {
       S.premoves = [];
       showResult();
     }
-    if (d.status === "active") ctx.update(false); // refresh names + clocks in the strips
+    // refresh names in the strips only when they changed: a full re-render here would cancel the move animation
+    const nk = `${d.players?.w?.name}|${d.players?.b?.name}|${d.status}`;
+    if (d.status === "active" && nk !== S.namesKey) {
+      S.namesKey = nk;
+      ctx.update(false);
+    }
     renderPanel();
     paintStatus();
   }
@@ -665,6 +686,7 @@ function resetToLobby() {
   S.unsub?.();
   clearTimeout(S.claimTimer);
   stopTimer();
+  paintOffer(null);
   S = freshState();
   try {
     localStorage.removeItem(LAST_KEY);
@@ -704,6 +726,8 @@ function renderPanel() {
   panel.hidden = !pageOpen;
   if (!pageOpen) return;
   const d = S.doc;
+  if (S.phase !== "playing" && S.phase !== "over") paintOffer(null);
+  if (S.phase === "over") paintOffer(null);
   if (S.phase === "lobby") return renderLobby();
   if (S.phase === "join") return renderJoin();
   if (S.phase === "waiting") return renderWaiting();
@@ -803,6 +827,28 @@ function renderWaiting() {
     <button type="button" id="ol-cancel" class="ol-danger">Cancel game</button>`;
 }
 
+// small notice on the board itself, so nobody has to scroll to answer a draw offer
+function paintOffer(name) {
+  const wrap = document.querySelector("#play .board-row");
+  if (!wrap) return;
+  let pop = wrap.querySelector(".ol-pop");
+  if (!name) {
+    pop?.remove();
+    return;
+  }
+  if (!pop) {
+    pop = document.createElement("div");
+    pop.className = "ol-pop";
+    pop.setAttribute("role", "alert");
+    pop.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (b?.dataset.ol) action(b.dataset.ol);
+    });
+    wrap.appendChild(pop);
+  }
+  pop.innerHTML = `<span><b>${esc(name)}</b> <span>offers a draw</span></span><button type="button" data-ol="accept" aria-label="Accept">✓</button><button type="button" data-ol="decline" aria-label="Decline">✕</button>`;
+}
+
 function renderGame(d) {
   const over = S.phase === "over";
   const opp = S.me ? d.players?.[other(S.me)] : null;
@@ -827,9 +873,9 @@ function renderGame(d) {
       <button type="button" data-ol="analyse">Analyse</button>
       <button type="button" data-ol="new">New game</button></div>`;
   }
+  paintOffer(offerFromOpp ? opp?.name || "Opponent" : null);
   panel.innerHTML = `${head}
     <p class="ol-meta"><b>${esc(tcLabel(d.tc))}</b> · <span>${tcCategory(d.tc)}</span> · <span>friendly</span>${S.me ? ` · <span>Your colour:</span> <b>${colorName(S.me)}</b>` : " · <span>spectating</span>"}</p>
-    ${offerFromOpp ? `<div class="ol-offer"><span>${esc(opp?.name || "Opponent")} offers a draw</span><button type="button" data-ol="accept">Accept</button><button type="button" data-ol="decline">Decline</button></div>` : ""}
     <p class="ol-result">${over ? esc(resultText()) : ""}</p>
     ${actions}
     ${!over ? '<p class="ol-hint">Premoves work: move while your opponent is thinking (enable in Settings).</p>' : ""}`;
@@ -926,6 +972,16 @@ async function action(a) {
   } else if (a === "abort") {
     write({ status: "over", result: "*", reason: "aborted" });
   } else if (a === "draw") {
+    const wait = drawWait();
+    if (wait > 0) {
+      toast({
+        title: "Too soon",
+        text: `You can offer another draw in ${Math.ceil(wait / 1000)}s.`,
+        kind: "info",
+      });
+      return;
+    }
+    S.lastOfferAt = Date.now();
     write({ drawOffer: S.me });
   } else if (a === "accept") {
     write({
@@ -1050,6 +1106,7 @@ function readLast() {
 function leave() {
   if (!pageOpen) return;
   pageOpen = false;
+  paintOffer(null);
   if (overlay) overlay.hidden = true;
   panel.hidden = true;
   document.querySelector("#play")?.classList.remove("online-on");

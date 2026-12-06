@@ -9055,6 +9055,7 @@ button.nav-group-btn:hover,
 }
 
 /* ===== Online play ===== */
+/* ===== Online play ===== */
 /* no evaluation bar, no undo/reset while playing online */
 #play.online-on .evaluation {
   display: none;
@@ -9414,8 +9415,10 @@ button.nav-group-btn:hover,
 /* clocks in the strips above and below the board */
 .strip .ol-clock {
   margin-left: auto;
-  min-width: 64px;
-  padding: 3px 10px;
+  min-width: 76px;
+  padding: 6px 14px;
+  margin-top: 4px;
+  margin-bottom: 8px;
   border-radius: 8px;
   background: var(--control);
   border: 1px solid var(--panel-border);
@@ -9444,5 +9447,470 @@ button.nav-group-btn:hover,
 @media (prefers-reduced-motion: reduce) {
   .ol-pulse {
     animation: none;
+  }
+}
+
+/* ===== Online play ===== */
+/* no evaluation bar, no undo/reset while playing online */
+#play.online-on .evaluation {
+  display: none;
+}
+#play.online-on #btn-undo,
+#play.online-on #btn-reset {
+  display: none;
+}
+
+.online-panel h2 {
+  margin: 0 0 6px;
+}
+.online-panel label {
+  display: block;
+  margin: 14px 0 6px;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+.online-panel input[type="text"],
+.online-panel input[type="number"] {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 12px;
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  background: var(--control);
+  color: var(--text);
+  font: inherit;
+}
+.ol-lead,
+.ol-meta,
+.ol-hint,
+.ol-as {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  line-height: 1.5;
+  font-size: 0.92rem;
+}
+.ol-as strong,
+.ol-meta b,
+.ol-lead b {
+  color: var(--text);
+}
+.ol-hint {
+  font-size: 0.8rem;
+  opacity: 0.85;
+}
+.ol-msg {
+  min-height: 1.2em;
+  margin: 8px 0 0;
+  color: var(--accent-strong);
+  font-size: 0.9rem;
+}
+
+/* time control picker */
+.ol-sum {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 2px 0 10px;
+}
+.ol-sum strong {
+  font-size: 1.7rem;
+  color: var(--accent-strong);
+  line-height: 1;
+}
+.ol-sum span {
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.ol-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.ol-tile {
+  overflow: hidden;
+  --cat: var(--text-muted);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 62px;
+  padding: 10px 4px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--panel-border);
+  background: var(--control);
+  color: var(--text);
+  cursor: pointer;
+  transition:
+    transform 0.1s,
+    background 0.15s,
+    border-color 0.15s;
+}
+.ol-tile b {
+  font-size: 1.15rem;
+  line-height: 1;
+  white-space: nowrap;
+}
+.ol-tile small {
+  font-size: 0.64rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--cat);
+}
+.ol-tile::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 3px;
+  border-radius: 0;
+  background: var(--cat);
+  opacity: 0.55;
+}
+.cat-bullet {
+  --cat: #ff8a5c;
+}
+.cat-blitz {
+  --cat: #f2c14e;
+}
+.cat-rapid {
+  --cat: #7fc97f;
+}
+.cat-classical {
+  --cat: #6fb7e9;
+}
+.ol-tile:hover {
+  background: var(--control-hover);
+  transform: translateY(-1px);
+}
+.ol-tile.on {
+  border-color: var(--cat);
+  background: color-mix(in srgb, var(--cat) 20%, var(--control));
+  box-shadow: 0 0 0 1px var(--cat) inset;
+}
+.ol-tile.on::before {
+  opacity: 1;
+}
+.ol-slide {
+  margin-top: 10px;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--control) 60%, transparent);
+}
+.ol-slide[hidden] {
+  display: none;
+}
+.ol-slide-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-top: 6px;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+.ol-slide-row output {
+  font-size: 1.05rem;
+  color: var(--text);
+}
+.ol-slide input[type="range"] {
+  width: 100%;
+  margin: 8px 0 4px;
+  accent-color: var(--accent-strong);
+  height: 28px;
+  cursor: pointer;
+}
+.ol-seg {
+  display: flex;
+  gap: 8px;
+}
+.ol-seg button {
+  flex: 0 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border: 1px solid var(--panel-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 0.82rem;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+.ol-seg button:hover {
+  background: var(--control);
+  color: var(--text);
+}
+.ol-seg button.on {
+  border-color: var(--accent-strong);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent-strong);
+}
+.ol-seg i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1.5px solid #bbb;
+  flex: none;
+}
+.ol-seg .sw-w {
+  background: #f4f0e8;
+}
+.ol-seg .sw-b {
+  background: #1d1612;
+}
+.ol-seg .sw-r {
+  background: linear-gradient(90deg, #f4f0e8 50%, #1d1612 50%);
+}
+.ol-chip {
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--panel-border);
+  background: var(--control);
+  color: var(--text);
+  cursor: pointer;
+}
+.ol-chip:hover {
+  background: var(--control-hover);
+}
+.ol-chip.on {
+  border-color: var(--accent-strong);
+  background: color-mix(in srgb, var(--accent) 22%, var(--control));
+  color: var(--accent-strong);
+}
+@media (max-width: 380px) {
+  .ol-tile b {
+    font-size: 1rem;
+  }
+  .ol-seg {
+    gap: 6px;
+  }
+  .ol-seg button {
+    padding: 8px 10px;
+    font-size: 0.78rem;
+    gap: 5px;
+  }
+}
+
+#ol-create,
+#ol-join {
+  width: 100%;
+  margin-top: 16px;
+}
+.ol-or {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 0 10px;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+.ol-or::before,
+.ol-or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--panel-border);
+}
+.ol-join-row,
+.ol-link-row {
+  display: flex;
+  gap: 6px;
+}
+.ol-join-row input,
+.ol-link-row input {
+  flex: 1;
+  min-width: 0;
+}
+.ol-qr {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  margin: 14px 0 6px;
+}
+.ol-qr svg {
+  border-radius: 10px;
+  padding: 8px;
+  background: #fff;
+  max-width: 100%;
+  height: auto;
+}
+.ol-qr small {
+  color: var(--text-muted);
+}
+.ol-danger,
+.ol-link-btn {
+  margin-top: 12px;
+}
+.ol-link-btn {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.ol-guest {
+  font-style: normal;
+  font-size: 0.65rem;
+  padding: 1px 5px;
+  border-radius: 999px;
+  border: 1px solid var(--panel-border);
+  color: var(--text-muted);
+  vertical-align: middle;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+/* in-game */
+.ol-actions {
+  margin-top: 12px;
+}
+.ol-result {
+  margin: 8px 0 0;
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+.ol-result:empty {
+  display: none;
+}
+.ol-offer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border: 1px solid var(--accent-strong);
+}
+.ol-offer span {
+  flex: 1;
+  min-width: 120px;
+}
+.ol-pulse {
+  animation: ol-pulse 1.2s ease-in-out infinite;
+}
+@keyframes ol-pulse {
+  50% {
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 0%, transparent);
+    background: var(--control-hover);
+  }
+}
+
+/* clocks in the strips above and below the board */
+.strip .ol-clock {
+  margin-left: auto;
+  min-width: 76px;
+  padding: 5px 14px;
+  margin-top: 0;
+  margin-bottom: 0;
+  border-radius: 8px;
+  background: var(--control);
+  border: 1px solid var(--panel-border);
+  color: var(--text-muted);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  letter-spacing: 0.02em;
+}
+.strip .ol-clock.running {
+  color: var(--text);
+  border-color: var(--accent-strong);
+  background: color-mix(in srgb, var(--accent) 18%, var(--control));
+}
+.strip .ol-clock.low.running {
+  color: #ff8a80;
+  border-color: #e5534b;
+  background: color-mix(in srgb, #e5534b 20%, var(--control));
+}
+.strip .ol-name {
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ol-pulse {
+    animation: none;
+  }
+}
+
+/* player strips: some air between the clock and the board */
+#play.online-on .strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  box-sizing: border-box;
+}
+#play.online-on .strip .ol-name {
+  line-height: 1.2;
+}
+
+/* draw offer: small notice on the board */
+#play .board-wrap,
+#play .board-row {
+  position: relative;
+}
+.ol-pop {
+  position: absolute;
+  z-index: 30;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 16px);
+  padding: 6px 6px 6px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--panel, #1b1511) 92%, #000);
+  border: 1px solid var(--accent-strong);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  color: var(--text);
+  font-size: 0.82rem;
+  white-space: nowrap;
+  animation: ol-pop-in 0.18s ease-out;
+}
+.ol-pop > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ol-pop button {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--panel-border);
+  background: var(--control);
+  color: var(--text);
+  cursor: pointer;
+  line-height: 1;
+}
+.ol-pop button[data-ol="accept"] {
+  border-color: #5fbf7a;
+  color: #7fe09a;
+}
+.ol-pop button[data-ol="decline"] {
+  border-color: #e5534b;
+  color: #ff8a80;
+}
+@keyframes ol-pop-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
   }
 }

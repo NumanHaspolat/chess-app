@@ -68,6 +68,12 @@ export default {
   spectating: "izleniyor",
   Abort: "İptal et",
   "Offer draw": "Beraberlik teklif et",
+  "Offer draw ({n}s)": "Beraberlik teklif et ({n}s)",
+  "offers a draw": "beraberlik teklif ediyor",
+  "Too soon": "Çok erken",
+  "You can offer another draw in {n}s.":
+    "{n} sn sonra yeniden beraberlik teklif edebilirsin.",
+  Accept: "Kabul et",
   "Draw offered": "Beraberlik teklif edildi",
   "{n} offers a draw": "{n} beraberlik teklif ediyor",
   "Opponent offers a draw": "Rakip beraberlik teklif ediyor",

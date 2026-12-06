@@ -96,6 +96,37 @@ const TOPICS = [
     ],
   },
   {
+    id: "online",
+    title: "Online play",
+    lead: "Play a friend over the internet on the normal board, with Lichess-style time controls.",
+    items: [
+      [
+        "Create a game",
+        "Pick a time control (for example 5+3 = 5 minutes plus 3 seconds per move) and your colour, then press Create game. No account is needed: guests just type a name.",
+      ],
+      [
+        "Invite",
+        "Send the link to your friend, or let them scan the QR code. The game starts the moment they join.",
+      ],
+      [
+        "Clocks",
+        "The clock under each player's name counts down on their turn. Running out of time loses the game.",
+      ],
+      [
+        "Resign, draw, abort",
+        "Offer a draw or resign at any time. Before both players have moved you can abort the game.",
+      ],
+      [
+        "Everything else",
+        "It is the normal board: arrows, premoves (turn them on in Settings), flip and the move list all work. There is no evaluation bar and no engine help.",
+      ],
+      [
+        "After the game",
+        "Press Analyse to review the game with Stockfish, or Rematch to play again with the colours swapped.",
+      ],
+    ],
+  },
+  {
     id: "bot",
     title: "Vs Computer",
     lead: "Play a full game against Stockfish at the strength you choose.",
@@ -348,6 +379,7 @@ const PAGE_TOPIC = {
   home: "home",
   play: "play",
   bot: "bot",
+  online: "online",
   analyse: "analyse",
   puzzles: "puzzles",
   openings: "openings",

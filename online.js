@@ -1,0 +1,1138 @@
+// Online play: two people, one link. Friendly games (no rating) with Lichess-style time controls.
+//
+// How it works
+//  - Players sign in to a SECOND Firebase app ("online") anonymously, so this never touches the
+//    normal account / cloud sync. A guest only needs a display name.
+//  - One Firestore document per game: games/{id}. It holds the player names, the time control, the
+//    move list (UCI strings), both clocks and the result. Both browsers listen to it live.
+//  - The board is the normal Explorer board (all board features, premoves, arrows ...). main.js only
+//    calls the small API returned by initOnline(); the legality of every move is checked by chess.js.
+//  - Clocks: each player's browser measures its own thinking time and writes the remaining time with the move.
+import { getNick } from "./src/cloud.js";
+import { qrSvg } from "./src/qr.js";
+import { toast } from "./src/toast.js";
+import {
+  initializeApp,
+  getApps,
+  getApp,
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {
+  getAuth,
+  onAuthStateChanged,
+  signInAnonymously,
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import {
+  getFirestore,
+  doc,
+  getDoc,
+  setDoc,
+  updateDoc,
+  onSnapshot,
+  runTransaction,
+  serverTimestamp,
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyA6_DciBK8zMr55PY2O0jHtuEumcf-TDj4",
+  authDomain: "chess-numan.firebaseapp.com",
+  projectId: "chess-numan",
+  storageBucket: "chess-numan.firebasestorage.app",
+  messagingSenderId: "805045246482",
+  appId: "1:805045246482:web:07e8fb1fb42b65026256cb",
+};
+
+const LAST_KEY = "chexel-online-last"; // not synced to the account on purpose
+const NAME_KEY = "chexel-online-name";
+const PREF_KEY = "chexel-online-prefs";
+
+// Lichess-style presets: [minutes, increment seconds]
+const PRESETS = [
+  {
+    group: "Bullet",
+    list: [
+      [1, 0],
+      [2, 1],
+    ],
+  },
+  {
+    group: "Blitz",
+    list: [
+      [3, 0],
+      [3, 2],
+      [5, 0],
+      [5, 3],
+    ],
+  },
+  {
+    group: "Rapid",
+    list: [
+      [10, 0],
+      [10, 5],
+      [15, 10],
+    ],
+  },
+  {
+    group: "Classical",
+    list: [
+      [30, 0],
+      [30, 20],
+    ],
+  },
+];
+
+const MIN_LADDER = [1, 2, 3, 4, 5, 7, 10, 15, 20, 25, 30, 45, 60, 90, 120];
+const INC_LADDER = [0, 1, 2, 3, 5, 7, 10, 15, 20, 30, 45, 60];
+const nearest = (arr, v) =>
+  arr.reduce((b, x, i) => (Math.abs(x - v) < Math.abs(arr[b] - v) ? i : b), 0);
+
+let ctx = null;
+let db = null;
+let auth = null;
+let uid = null;
+let authReady = null;
+let panel = null;
+let overlay = null;
+let pageOpen = false;
+let saved = null; // explorer board saved while the online page is open
+let timer = null;
+
+// S = everything about the game I am looking at
+let S = freshState();
+function freshState() {
+  return {
+    phase: "lobby", // lobby | join | waiting | playing | over
+    id: null,
+    doc: null,
+    me: null, // "w" | "b" | null (spectator)
+    moves: [],
+    clk: { w: 0, b: 0 },
+    turnStartAt: 0, // performance.now() when the side to move started thinking
+    premoves: [],
+    unsub: null,
+    claimTimer: null,
+    shownResult: false,
+    pending: null, // join info loaded from a link
+  };
+}
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) =>
+  String(s ?? "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+const readJson = (k, d) => {
+  try {
+    return JSON.parse(localStorage.getItem(k)) ?? d;
+  } catch {
+    return d;
+  }
+};
+const writeStr = (k, v) => {
+  try {
+    localStorage.setItem(k, v);
+  } catch {}
+};
+
+// ------------------------------------------------------------------ firebase
+function ensure() {
+  if (db) return;
+  const app =
+    getApps().find((a) => a.name === "online") ||
+    initializeApp(firebaseConfig, "online");
+  db = getFirestore(app);
+  auth = getAuth(app);
+  authReady = new Promise((resolve, reject) => {
+    onAuthStateChanged(auth, (u) => {
+      if (u) {
+        uid = u.uid;
+        resolve(u);
+      }
+    });
+    if (!auth.currentUser) signInAnonymously(auth).catch(reject);
+  });
+}
+async function ready() {
+  ensure();
+  await authReady;
+  return uid;
+}
+const gameRef = (id) => doc(db, "games", id);
+
+function newId() {
+  const abc = "abcdefghjkmnpqrstuvwxyz23456789"; // no look-alike characters
+  const buf = new Uint8Array(8);
+  crypto.getRandomValues(buf);
+  return [...buf].map((b) => abc[b % abc.length]).join("");
+}
+
+// ------------------------------------------------------------------ names & time control helpers
+function myName() {
+  let n = "";
+  try {
+    n = getNick() || "";
+  } catch {}
+  return { name: n, guest: !n };
+}
+function guestName() {
+  let n = "";
+  try {
+    n = localStorage.getItem(NAME_KEY) || "";
+  } catch {}
+  if (!n) {
+    n = `Guest${Math.floor(1000 + Math.random() * 9000)}`;
+    writeStr(NAME_KEY, n);
+  }
+  return n;
+}
+function cleanName(s) {
+  return String(s || "")
+    .replace(/[\u0000-\u001f<>]/g, "")
+    .trim()
+    .slice(0, 16);
+}
+function tcLabel(tc) {
+  if (!tc) return "";
+  const m = tc.base / 60;
+  const base = Number.isInteger(m) ? m : (tc.base / 60).toFixed(1);
+  return `${base}+${tc.inc}`;
+}
+function tcCategory(tc) {
+  const total = tc.base + tc.inc * 40;
+  if (total < 180) return "Bullet";
+  if (total < 480) return "Blitz";
+  if (total < 1500) return "Rapid";
+  return "Classical";
+}
+function fmtClock(ms) {
+  ms = Math.max(0, ms);
+  if (ms < 10000) {
+    const t = Math.floor(ms / 100);
+    return `0:${String(Math.floor(t / 10)).padStart(2, "0")}.${t % 10}`;
+  }
+  const s = Math.ceil(ms / 1000);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  return h
+    ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`
+    : `${m}:${String(sec).padStart(2, "0")}`;
+}
+const colorName = (c) => (c === "w" ? "White" : "Black");
+const other = (c) => (c === "w" ? "b" : "w");
+const linkFor = (id) => `${location.origin}${location.pathname}#online/${id}`;
+
+// ------------------------------------------------------------------ board helpers
+function uciOf(m) {
+  return m.from + m.to + (m.promotion || "");
+}
+function rebuildBoard() {
+  const g = ctx.game;
+  g.reset();
+  for (const u of S.moves) {
+    try {
+      g.move({
+        from: u.slice(0, 2),
+        to: u.slice(2, 4),
+        promotion: u[4] || undefined,
+      });
+    } catch {
+      break;
+    }
+  }
+  ctx.setOrientation(S.me || "w");
+  ctx.resetView();
+  ctx.update(false);
+}
+function resultOf(g) {
+  if (g.isCheckmate())
+    return { result: g.turn() === "w" ? "0-1" : "1-0", reason: "checkmate" };
+  if (g.isStalemate()) return { result: "1/2-1/2", reason: "stalemate" };
+  if (g.isInsufficientMaterial())
+    return { result: "1/2-1/2", reason: "insufficient" };
+  if (g.isThreefoldRepetition())
+    return { result: "1/2-1/2", reason: "repetition" };
+  if (g.isDraw()) return { result: "1/2-1/2", reason: "fifty" };
+  return null;
+}
+
+// ------------------------------------------------------------------ public API for main.js
+function onPage() {
+  return pageOpen;
+}
+function canMove() {
+  return (
+    pageOpen &&
+    S.phase === "playing" &&
+    !!S.me &&
+    S.doc?.status === "active" &&
+    ctx.game.turn() === S.me &&
+    !ctx.game.isGameOver()
+  );
+}
+function premoveCtx() {
+  if (!pageOpen || S.phase !== "playing" || !S.me || S.doc?.status !== "active")
+    return null;
+  if (ctx.game.turn() === S.me) return null;
+  return { list: S.premoves, color: S.me };
+}
+function premoveRaw() {
+  return pageOpen && S.phase === "playing" ? S.premoves : null;
+}
+
+// Called by main.js after the LOCAL player made a move on the board.
+function afterMove(move) {
+  if (!pageOpen || S.phase !== "playing" || !S.me || !move) return;
+  const g = ctx.game;
+  const mover = move.color;
+  const uci = uciOf(move);
+  const now = performance.now();
+  const inc = (S.doc.tc?.inc || 0) * 1000;
+  const myMovesBefore = S.moves.filter(
+    (_, i) => i % 2 === (mover === "w" ? 0 : 1),
+  ).length;
+  let rem = S.clk[mover] - (now - S.turnStartAt);
+  rem = Math.max(0, rem);
+  if (myMovesBefore >= 1) rem += inc; // no increment on a side's first move
+  S.clk = { ...S.clk, [mover]: Math.round(rem) };
+  S.moves = [...S.moves, uci];
+  S.turnStartAt = now;
+
+  const patch = {
+    moves: S.moves,
+    clk: S.clk,
+    lastAt: serverTimestamp(),
+    drawOffer: null,
+  };
+  const res = resultOf(g);
+  if (res)
+    Object.assign(patch, {
+      status: "over",
+      result: res.result,
+      reason: res.reason,
+    });
+  write(patch);
+  paintStatus();
+}
+
+// strips: add the player names and the clocks around the board
+function decorateStrips(topEl, bottomEl, topColor, bottomColor) {
+  if (!pageOpen || !S.doc) return;
+  const add = (el, color) => {
+    if (!el) return;
+    const p = S.doc.players?.[color];
+    const name = document.createElement("span");
+    name.className = "strip-name ol-name";
+    name.innerHTML = `${esc(p?.name || "Waiting…")}${p?.guest ? ' <em class="ol-guest">guest</em>' : ""}`;
+    el.prepend(name);
+    const clock = document.createElement("span");
+    clock.className = "ol-clock";
+    clock.dataset.olClock = color;
+    clock.textContent = fmtClock(liveClock(color));
+    el.appendChild(clock);
+  };
+  add(topEl, topColor);
+  add(bottomEl, bottomColor);
+  tick();
+}
+
+// ------------------------------------------------------------------ writing
+async function write(patch) {
+  if (!S.id) return;
+  try {
+    await ready();
+    await updateDoc(gameRef(S.id), patch);
+  } catch (e) {
+    console.warn("[online] write failed", e?.code || e);
+    toast({
+      title: "Connection problem",
+      text: "Your last action may not have reached your opponent.",
+      kind: "info",
+    });
+  }
+}
+
+// ------------------------------------------------------------------ clocks
+function sideToMove() {
+  return S.moves.length % 2 === 0 ? "w" : "b";
+}
+function liveClock(color) {
+  if (!S.doc) return 0;
+  if (S.doc.status !== "active") return S.clk[color];
+  if (color !== sideToMove()) return S.clk[color];
+  return S.clk[color] - (performance.now() - S.turnStartAt);
+}
+function tick() {
+  if (!S.doc) return;
+  document.querySelectorAll("[data-ol-clock]").forEach((el) => {
+    const c = el.dataset.olClock;
+    const v = liveClock(c);
+    el.textContent = fmtClock(v);
+    el.classList.toggle("low", v < 20000 && S.doc.status === "active");
+    el.classList.toggle(
+      "running",
+      S.doc.status === "active" && sideToMove() === c,
+    );
+  });
+  if (S.doc.status === "active" && S.moves.length >= 0) {
+    const stm = sideToMove();
+    if (liveClock(stm) <= 0 && !S.claimTimer && S.me) {
+      const mine = S.me === stm;
+      S.claimTimer = setTimeout(
+        () => {
+          S.claimTimer = null;
+          if (S.doc?.status !== "active" || liveClock(sideToMove()) > 0) return;
+          const loser = sideToMove();
+          write({
+            status: "over",
+            result: loser === "w" ? "0-1" : "1-0",
+            reason: "timeout",
+            drawOffer: null,
+          });
+        },
+        mine ? 0 : 1500,
+      );
+    }
+  }
+}
+function startTimer() {
+  clearInterval(timer);
+  timer = setInterval(tick, 100);
+}
+function stopTimer() {
+  clearInterval(timer);
+  timer = null;
+}
+
+// ------------------------------------------------------------------ snapshot handling
+function onSnap(snap) {
+  if (!snap.exists()) {
+    toast({
+      title: "Game not found",
+      text: "This invite link is not valid any more.",
+      kind: "info",
+    });
+    resetToLobby();
+    return;
+  }
+  const d = snap.data();
+  const prev = S.doc;
+  const prevLen = S.moves.length;
+  S.doc = d;
+  const moves = Array.isArray(d.moves) ? d.moves : [];
+
+  // who am I?
+  S.me =
+    d.players?.w?.uid === uid ? "w" : d.players?.b?.uid === uid ? "b" : null;
+
+  // phase
+  let phase = S.phase;
+  if (d.status === "waiting") phase = S.me ? "waiting" : "join";
+  else if (d.status === "active") phase = "playing";
+  else phase = "over";
+  const phaseChanged = phase !== S.phase;
+  S.phase = phase;
+
+  // clocks: new data from the server
+  const clkChanged =
+    !prev ||
+    moves.length !== prevLen ||
+    phaseChanged ||
+    d.status !== prev.status;
+  if (d.clk) {
+    if (clkChanged || !S.turnStartAt) {
+      S.clk = { w: d.clk.w, b: d.clk.b };
+      let elapsed = 0;
+      if (!prev && d.status === "active" && d.lastAt?.toMillis) {
+        // first look at a running game (reload / spectator): subtract the time that already passed
+        elapsed = Math.max(0, Date.now() - d.lastAt.toMillis());
+        elapsed = Math.min(elapsed, S.clk[moves.length % 2 === 0 ? "w" : "b"]);
+      }
+      S.turnStartAt = performance.now() - elapsed;
+    }
+  }
+
+  // moves
+  if (pageOpen) {
+    const g = ctx.game;
+    const have = g.history().length;
+    if (
+      moves.length > have &&
+      have === S.moves.length &&
+      moves.slice(0, have).every((m, i) => m === S.moves[i])
+    ) {
+      // append the new move(s) one by one so the board animates and plays its sound
+      for (let i = have; i < moves.length; i++) {
+        const u = moves[i];
+        const ok = g
+          .moves({ verbose: true })
+          .some((m) => m.from === u.slice(0, 2) && m.to === u.slice(2, 4));
+        if (!ok) {
+          S.moves = moves;
+          rebuildBoard();
+          break;
+        }
+        ctx.playRemote(u.slice(0, 2), u.slice(2, 4), u[4] || "q");
+      }
+      S.moves = moves.slice();
+      S.premoves.length && ctx.runPremove(S.premoves);
+    } else if (moves.length !== have || moves.join() !== S.moves.join()) {
+      S.moves = moves.slice();
+      rebuildBoard();
+    } else {
+      S.moves = moves.slice();
+    }
+  } else {
+    S.moves = moves.slice();
+  }
+
+  if (S.me) writeStr(LAST_KEY, S.id);
+
+  if (pageOpen) {
+    if (!prev || (phaseChanged && phase === "playing")) {
+      S.premoves = [];
+      rebuildBoard();
+    }
+    if (phase === "playing" && (phaseChanged || !prev)) startTimer();
+    if (phase === "over" && !S.shownResult) {
+      S.shownResult = true;
+      S.premoves = [];
+      showResult();
+    }
+    if (d.status === "active") ctx.update(false); // refresh names + clocks in the strips
+    renderPanel();
+    paintStatus();
+  }
+  if (d.status === "over") stopTimerSoon();
+}
+function stopTimerSoon() {
+  // keep the displayed clocks, stop counting
+  tick();
+}
+
+// ------------------------------------------------------------------ status line under the board
+function paintStatus() {
+  if (!pageOpen || !ctx.statusEl) return;
+  if (S.phase === "lobby") {
+    ctx.statusEl.textContent = "Create a game and send the link to a friend.";
+    return;
+  }
+  if (S.phase === "waiting") {
+    ctx.statusEl.textContent = "Waiting for your opponent…";
+    return;
+  }
+  if (S.phase === "join") {
+    ctx.statusEl.textContent = "You were invited to a game.";
+    return;
+  }
+  if (S.phase === "over") {
+    ctx.statusEl.textContent = resultText();
+    return;
+  }
+  if (ctx.getViewPly() !== null) return; // main.js shows "Viewing move ..."
+  const g = ctx.game;
+  const turn = g.turn();
+  if (!S.me) ctx.statusEl.textContent = `${colorName(turn)} to move`;
+  else
+    ctx.statusEl.textContent = turn === S.me ? "Your move" : "Opponent's move…";
+}
+
+// ------------------------------------------------------------------ result
+function resultText() {
+  const d = S.doc;
+  if (!d) return "";
+  const r = d.result;
+  const reason = d.reason;
+  if (reason === "aborted") return "Game aborted.";
+  if (reason === "cancelled") return "Game cancelled.";
+  const winner = r === "1-0" ? "w" : r === "0-1" ? "b" : null;
+  const wname = d.players?.[winner]?.name;
+  const how =
+    reason === "checkmate"
+      ? "Checkmate"
+      : reason === "resign"
+        ? `${colorName(other(winner))} resigned`
+        : reason === "timeout"
+          ? `${colorName(other(winner))} ran out of time`
+          : reason === "agreed"
+            ? "Draw agreed"
+            : reason === "stalemate"
+              ? "Draw by stalemate"
+              : reason === "repetition"
+                ? "Draw by repetition"
+                : reason === "insufficient"
+                  ? "Draw — insufficient material"
+                  : reason === "fifty"
+                    ? "Draw (50-move rule)"
+                    : "Game over";
+  if (!winner) return how + ".";
+  return `${how} — ${wname ? esc2(wname) : colorName(winner)} wins.`;
+}
+const esc2 = (s) => String(s);
+
+function showResult() {
+  const d = S.doc;
+  if (!d || !overlay) return;
+  if (d.reason === "aborted" || d.reason === "cancelled") return;
+  const winner = d.result === "1-0" ? "w" : d.result === "0-1" ? "b" : null;
+  let outcome = "d";
+  if (S.me && winner) outcome = winner === S.me ? "w" : "l";
+  const title = !winner
+    ? "Draw"
+    : !S.me
+      ? `${colorName(winner)} wins`
+      : outcome === "w"
+        ? "You win!"
+        : "You lost";
+  overlay.querySelector(".ol-r-title").textContent = title;
+  overlay.querySelector(".ol-r-text").textContent = resultText();
+  const card = overlay.querySelector(".bot-result-card");
+  card.className = `drill-complete-card bot-result-card ${outcome === "w" ? "win" : outcome === "l" ? "loss" : "draw"}`;
+  const icon = overlay.querySelector(".ol-r-icon");
+  icon.innerHTML = "";
+  const kings = !winner ? ["w", "b"] : [winner];
+  for (const c of kings) icon.appendChild(ctx.createPieceEl(c, "k"));
+  overlay.querySelector('[data-ol="rematch"]').hidden = !S.me;
+  setTimeout(() => {
+    if (S.phase === "over" && pageOpen) overlay.hidden = false;
+  }, 700);
+}
+
+// ------------------------------------------------------------------ actions
+async function createGame({ name, guest, base, inc, color }) {
+  await ready();
+  const id = newId();
+  const me = color === "r" ? (Math.random() < 0.5 ? "w" : "b") : color;
+  const ms = base * 1000;
+  await setDoc(gameRef(id), {
+    v: 1,
+    status: "waiting",
+    host: uid,
+    createdAt: serverTimestamp(),
+    tc: { base, inc },
+    players: { [me]: { uid, name, guest } },
+    moves: [],
+    clk: { w: ms, b: ms },
+    drawOffer: null,
+    result: null,
+    reason: null,
+    rematch: null,
+  });
+  return id;
+}
+
+async function joinGame(id, { name, guest }) {
+  await ready();
+  await runTransaction(db, async (tx) => {
+    const s = await tx.get(gameRef(id));
+    if (!s.exists()) throw new Error("Game not found.");
+    const d = s.data();
+    if (d.status !== "waiting")
+      throw new Error("This game has already started.");
+    const free = d.players?.w ? "b" : "w";
+    if (d.players?.[free]) throw new Error("This game is full.");
+    if (d.players?.[other(free)]?.uid === uid)
+      throw new Error("You cannot join your own game.");
+    tx.update(gameRef(id), {
+      [`players.${free}`]: { uid, name, guest },
+      status: "active",
+      startedAt: serverTimestamp(),
+      lastAt: serverTimestamp(),
+    });
+  });
+}
+
+function listen(id) {
+  S.unsub?.();
+  S.id = id;
+  S.shownResult = false;
+  ensure();
+  S.unsub = onSnapshot(gameRef(id), onSnap, (e) => {
+    console.warn("[online] listen failed", e?.code || e);
+    toast({
+      title: "Could not open the game",
+      text: "Check your connection and the link.",
+      kind: "info",
+    });
+    resetToLobby();
+  });
+}
+
+function resetToLobby() {
+  S.unsub?.();
+  clearTimeout(S.claimTimer);
+  stopTimer();
+  S = freshState();
+  try {
+    localStorage.removeItem(LAST_KEY);
+  } catch {}
+  if (overlay) overlay.hidden = true;
+  if (pageOpen) {
+    if (/^#online\//.test(location.hash))
+      history.replaceState(null, "", "#online");
+    ctx.game.reset();
+    ctx.setOrientation("w");
+    ctx.resetView();
+    ctx.clearSelection();
+    ctx.update(false);
+    renderPanel();
+    paintStatus();
+  }
+}
+
+// ------------------------------------------------------------------ panel UI
+function prefs() {
+  const p = {
+    base: 300,
+    inc: 0,
+    color: "r",
+    custom: false,
+    ...readJson(PREF_KEY, {}),
+  };
+  if (!(p.base >= 30)) p.base = 300; // old saves stored minutes
+  return p;
+}
+function savePrefs(p) {
+  writeStr(PREF_KEY, JSON.stringify(p));
+}
+
+function renderPanel() {
+  if (!panel) return;
+  panel.hidden = !pageOpen;
+  if (!pageOpen) return;
+  const d = S.doc;
+  if (S.phase === "lobby") return renderLobby();
+  if (S.phase === "join") return renderJoin();
+  if (S.phase === "waiting") return renderWaiting();
+  if (S.phase === "playing" || S.phase === "over") return renderGame(d);
+}
+
+function nameField(idPrefix = "ol") {
+  const { name, guest } = myName();
+  if (!guest)
+    return `<p class="ol-as"><span>Playing as</span> <strong>${esc(name)}</strong></p>`;
+  return `<label for="${idPrefix}-name">Your name</label>
+    <input id="${idPrefix}-name" type="text" maxlength="16" autocomplete="off" value="${esc(guestName())}" />
+    <p class="ol-hint">No account needed. Sign in to play with your player name.</p>`;
+}
+function readName(idPrefix = "ol") {
+  const { name, guest } = myName();
+  if (!guest) return { name, guest: false };
+  const v = cleanName($(`${idPrefix}-name`)?.value) || guestName();
+  writeStr(NAME_KEY, v);
+  return { name: v, guest: true };
+}
+
+function renderLobby() {
+  const p = prefs();
+  const isPreset = (m, i) => p.base === m * 60 && p.inc === i;
+  const anyPreset = PRESETS.some((g) =>
+    g.list.some(([m, i]) => isPreset(m, i)),
+  );
+  const custom = p.custom || !anyPreset;
+  const tiles = PRESETS.flatMap((g) => g.list.map(([m, i]) => [m, i, g.group]))
+    .map(
+      ([m, i, g]) =>
+        `<button type="button" class="ol-tile cat-${g.toLowerCase()}${!custom && isPreset(m, i) ? " on" : ""}" data-tc="${m}|${i}"><b>${m}+${i}</b><small>${g}</small></button>`,
+    )
+    .join("");
+  const mi = nearest(MIN_LADDER, Math.round(p.base / 60));
+  const ii = nearest(INC_LADDER, p.inc);
+  const cur = { base: p.base, inc: p.inc };
+  panel.innerHTML = `<h2>Play online</h2>
+    <p class="ol-lead">Play a friend on the same board. Create a game and send them the link or the QR code.</p>
+    ${nameField()}
+    <label>Time control</label>
+    <div class="ol-sum"><strong id="ol-sum-t">${p.base / 60}+${p.inc}</strong><span id="ol-sum-c">${tcCategory(cur)}</span></div>
+    <div class="ol-grid">${tiles}
+      <button type="button" class="ol-tile cat-custom${custom ? " on" : ""}" data-tc="custom"><b>⚙</b><small>Custom</small></button>
+    </div>
+    <div class="ol-slide" ${custom ? "" : "hidden"}>
+      <div class="ol-slide-row"><span>Minutes per side</span><output id="ol-min-v">${MIN_LADDER[mi]}</output></div>
+      <input id="ol-min" type="range" min="0" max="${MIN_LADDER.length - 1}" step="1" value="${mi}" aria-label="Minutes per side" />
+      <div class="ol-slide-row"><span>Increment (seconds)</span><output id="ol-inc-v">${INC_LADDER[ii]}</output></div>
+      <input id="ol-inc" type="range" min="0" max="${INC_LADDER.length - 1}" step="1" value="${ii}" aria-label="Increment in seconds" />
+    </div>
+    <label>You play</label>
+    <div class="ol-seg">
+      ${[
+        ["w", "White", "sw-w"],
+        ["r", "Random", "sw-r"],
+        ["b", "Black", "sw-b"],
+      ]
+        .map(
+          ([k, t, c]) =>
+            `<button type="button" class="${p.color === k ? "on" : ""}" data-color="${k}"><i class="${c}"></i>${t}</button>`,
+        )
+        .join("")}
+    </div>
+    <button type="button" id="ol-create" class="bot-primary">Create game</button>
+    <p id="ol-msg" class="ol-msg" role="status"></p>
+    <div class="ol-or"><span>or join with a link</span></div>
+    <div class="ol-join-row"><input id="ol-link" type="text" placeholder="Paste an invite link" autocomplete="off" /><button type="button" id="ol-link-go">Join</button></div>`;
+}
+
+function renderJoin() {
+  const d = S.doc;
+  const host = d.players?.w || d.players?.b;
+  const hostColor = d.players?.w ? "w" : "b";
+  panel.innerHTML = `<h2>${esc(host?.name || "A player")} invited you</h2>
+    <p class="ol-lead"><b>${esc(tcLabel(d.tc))}</b> · <span>${tcCategory(d.tc)}</span> · <span>friendly game</span><br /><span>Your colour:</span> <b>${colorName(other(hostColor))}</b></p>
+    ${nameField()}
+    <button type="button" id="ol-join" class="bot-primary">Join game</button>
+    <p id="ol-msg" class="ol-msg" role="status"></p>
+    <button type="button" id="ol-leave" class="ol-link-btn">Not now</button>`;
+}
+
+function renderWaiting() {
+  const d = S.doc;
+  const url = linkFor(S.id);
+  let qr = "";
+  try {
+    qr = qrSvg(url, { size: 190, dark: "#0a1b22", light: "#ffffff" });
+  } catch {}
+  const canShare = typeof navigator.share === "function";
+  panel.innerHTML = `<h2>Waiting for your opponent…</h2>
+    <p class="ol-lead">Send this link to a friend. The game starts as soon as they open it.</p>
+    <div class="ol-link-row"><input id="ol-url" type="text" readonly value="${esc(url)}" /><button type="button" id="ol-copy">Copy</button>${canShare ? '<button type="button" id="ol-share">Share</button>' : ""}</div>
+    <div class="ol-qr">${qr}<small>Or scan with a phone</small></div>
+    <p class="ol-meta"><b>${esc(tcLabel(d.tc))}</b> · <span>${tcCategory(d.tc)}</span> · <span>Your colour:</span> <b>${colorName(S.me)}</b></p>
+    <button type="button" id="ol-cancel" class="ol-danger">Cancel game</button>`;
+}
+
+function renderGame(d) {
+  const over = S.phase === "over";
+  const opp = S.me ? d.players?.[other(S.me)] : null;
+  const early = S.moves.length < 2;
+  const offerFromOpp = !over && S.me && d.drawOffer && d.drawOffer !== S.me;
+  const offerMine = !over && S.me && d.drawOffer === S.me;
+  const wn = d.players?.w?.name || "?";
+  const bn = d.players?.b?.name || "?";
+  const head = S.me
+    ? `<h2>vs ${esc(opp?.name || "…")}${opp?.guest ? ' <em class="ol-guest">guest</em>' : ""}</h2>`
+    : `<h2>${esc(wn)} vs ${esc(bn)}</h2>`;
+  let actions = "";
+  if (S.me && !over) {
+    actions = `<div class="learn-controls ol-actions">
+      ${early ? '<button type="button" data-ol="abort">Abort</button>' : `<button type="button" data-ol="draw" ${offerMine ? "disabled" : ""}>${offerMine ? "Draw offered" : "Offer draw"}</button>`}
+      <button type="button" data-ol="resign">Resign</button></div>`;
+  }
+  if (over) {
+    const rematch = d.rematch && d.rematch.by !== S.me;
+    actions = `<div class="learn-controls ol-actions">
+      ${S.me ? `<button type="button" data-ol="rematch" class="${rematch ? "ol-pulse" : ""}">${rematch ? "Accept rematch" : d.rematch ? "Rematch offered…" : "Rematch"}</button>` : ""}
+      <button type="button" data-ol="analyse">Analyse</button>
+      <button type="button" data-ol="new">New game</button></div>`;
+  }
+  panel.innerHTML = `${head}
+    <p class="ol-meta"><b>${esc(tcLabel(d.tc))}</b> · <span>${tcCategory(d.tc)}</span> · <span>friendly</span>${S.me ? ` · <span>Your colour:</span> <b>${colorName(S.me)}</b>` : " · <span>spectating</span>"}</p>
+    ${offerFromOpp ? `<div class="ol-offer"><span>${esc(opp?.name || "Opponent")} offers a draw</span><button type="button" data-ol="accept">Accept</button><button type="button" data-ol="decline">Decline</button></div>` : ""}
+    <p class="ol-result">${over ? esc(resultText()) : ""}</p>
+    ${actions}
+    ${!over ? '<p class="ol-hint">Premoves work: move while your opponent is thinking (enable in Settings).</p>' : ""}`;
+}
+
+// ------------------------------------------------------------------ events
+async function handleClick(e) {
+  const t = e.target.closest("button");
+  if (!t) return;
+  const msg = $("ol-msg");
+  const say = (m) => {
+    if (msg) msg.textContent = m;
+  };
+  try {
+    if (t.dataset.tc) {
+      if (t.dataset.tc === "custom") savePrefs({ ...prefs(), custom: true });
+      else {
+        const [m, i] = t.dataset.tc.split("|").map(Number);
+        savePrefs({ ...prefs(), base: m * 60, inc: i, custom: false });
+      }
+      renderLobby();
+    } else if (t.dataset.color) {
+      savePrefs({ ...prefs(), color: t.dataset.color });
+      renderLobby();
+    } else if (t.id === "ol-create") {
+      const p = prefs();
+      const { base, inc } = p;
+      const nm = readName();
+      t.disabled = true;
+      say("Creating…");
+      try {
+        const id = await createGame({ ...nm, base, inc, color: p.color });
+        history.replaceState(null, "", `#online/${id}`);
+        listen(id);
+      } finally {
+        t.disabled = false;
+      }
+    } else if (t.id === "ol-link-go") {
+      const m = /([a-z0-9]{8})\s*$/i.exec($("ol-link")?.value.trim() || "");
+      if (!m) return say("That does not look like an invite link.");
+      history.replaceState(null, "", `#online/${m[1].toLowerCase()}`);
+      listen(m[1].toLowerCase());
+    } else if (t.id === "ol-join") {
+      const nm = readName();
+      t.disabled = true;
+      try {
+        await joinGame(S.id, nm);
+      } catch (err) {
+        t.disabled = false;
+        say(err.message || "Could not join.");
+      }
+    } else if (t.id === "ol-leave") {
+      resetToLobby();
+    } else if (t.id === "ol-copy") {
+      try {
+        await navigator.clipboard.writeText($("ol-url").value);
+      } catch {
+        $("ol-url").select();
+        document.execCommand?.("copy");
+      }
+      t.textContent = "Copied!";
+      setTimeout(() => (t.textContent = "Copy"), 1500);
+    } else if (t.id === "ol-share") {
+      navigator
+        .share({
+          title: "Chexel",
+          text: "Play chess with me on Chexel",
+          url: $("ol-url").value,
+        })
+        .catch(() => {});
+    } else if (t.id === "ol-cancel") {
+      await write({ status: "over", result: "*", reason: "cancelled" });
+      resetToLobby();
+    } else if (t.dataset.ol) {
+      await action(t.dataset.ol);
+    }
+  } catch (err) {
+    console.warn("[online]", err);
+    say(err.message || "Something went wrong.");
+  }
+}
+
+async function action(a) {
+  const d = S.doc;
+  if (!d) return;
+  if (a === "resign") {
+    if (!confirm("Resign this game?")) return;
+    write({
+      status: "over",
+      result: S.me === "w" ? "0-1" : "1-0",
+      reason: "resign",
+      drawOffer: null,
+    });
+  } else if (a === "abort") {
+    write({ status: "over", result: "*", reason: "aborted" });
+  } else if (a === "draw") {
+    write({ drawOffer: S.me });
+  } else if (a === "accept") {
+    write({
+      status: "over",
+      result: "1/2-1/2",
+      reason: "agreed",
+      drawOffer: null,
+    });
+  } else if (a === "decline") {
+    write({ drawOffer: null });
+  } else if (a === "new") {
+    resetToLobby();
+  } else if (a === "analyse") {
+    analyse();
+  } else if (a === "rematch") {
+    overlay.hidden = true;
+    if (d.rematch && d.rematch.by !== S.me) {
+      const id = d.rematch.id;
+      const nm = { name: d.players[S.me].name, guest: !!d.players[S.me].guest };
+      await joinGame(id, nm);
+      history.replaceState(null, "", `#online/${id}`);
+      resetBoardForNew();
+      listen(id);
+    } else if (!d.rematch) {
+      const p = d.players[S.me];
+      const color = other(S.me);
+      const id = await createGame({
+        name: p.name,
+        guest: !!p.guest,
+        base: d.tc.base,
+        inc: d.tc.inc,
+        color,
+      });
+      await write({ rematch: { by: S.me, id } });
+      history.replaceState(null, "", `#online/${id}`);
+      resetBoardForNew();
+      listen(id);
+    }
+  }
+}
+function resetBoardForNew() {
+  clearTimeout(S.claimTimer);
+  S.unsub?.();
+  S = freshState();
+  if (overlay) overlay.hidden = true;
+}
+
+function analyse() {
+  const d = S.doc;
+  if (!d || !S.moves.length) return;
+  const copy = new ctx.Chess();
+  for (const u of S.moves) {
+    try {
+      copy.move({
+        from: u.slice(0, 2),
+        to: u.slice(2, 4),
+        promotion: u[4] || undefined,
+      });
+    } catch {
+      break;
+    }
+  }
+  const white = d.players?.w?.name || "White";
+  const black = d.players?.b?.name || "Black";
+  copy.setHeader("Event", "Chexel online");
+  copy.setHeader("White", white);
+  copy.setHeader("Black", black);
+  if (d.result && d.result !== "*") copy.setHeader("Result", d.result);
+  const you = S.me ? d.players[S.me].name : "";
+  ctx.analyse(copy.pgn(), S.me || "w", white, black, you);
+}
+
+// ------------------------------------------------------------------ page enter / leave
+async function enter() {
+  if (pageOpen) {
+    renderPanel();
+    return;
+  }
+  pageOpen = true;
+  saved = { pgn: ctx.game.pgn(), orientation: ctx.getOrientation() };
+  ctx.game.reset();
+  ctx.resetView();
+  ctx.clearSelection();
+  panel.hidden = false;
+  document.querySelector("#play")?.classList.add("online-on");
+
+  const m = /^#online\/([a-z0-9]{8})/i.exec(location.hash);
+  const id = m ? m[1].toLowerCase() : S.id || readLast();
+  if (S.id && S.doc && (!m || m[1].toLowerCase() === S.id)) {
+    // coming back to a game that is still open
+    rebuildBoard();
+    if (S.phase === "playing") startTimer();
+    if (S.phase === "over" && S.shownResult) showResult();
+  } else if (id) {
+    try {
+      await ready();
+      const snap = await getDoc(gameRef(id));
+      if (snap.exists()) {
+        const d = snap.data();
+        const mine = d.players?.w?.uid === uid || d.players?.b?.uid === uid;
+        if (mine || d.status !== "over" || m) {
+          if (m) history.replaceState(null, "", `#online/${id}`);
+          listen(id);
+        }
+      }
+    } catch (e) {
+      console.warn("[online] open failed", e?.code || e);
+    }
+  }
+  ctx.update(false);
+  renderPanel();
+  paintStatus();
+}
+function readLast() {
+  try {
+    return localStorage.getItem(LAST_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+function leave() {
+  if (!pageOpen) return;
+  pageOpen = false;
+  if (overlay) overlay.hidden = true;
+  panel.hidden = true;
+  document.querySelector("#play")?.classList.remove("online-on");
+  ctx.game.reset();
+  if (saved?.pgn) {
+    try {
+      ctx.game.loadPgn(saved.pgn);
+    } catch {}
+  }
+  if (saved) ctx.setOrientation(saved.orientation);
+  saved = null;
+  ctx.resetView();
+  ctx.clearSelection();
+  ctx.update(false);
+}
+
+// ------------------------------------------------------------------ init
+export function initOnline(c) {
+  ctx = c;
+  const host = document.querySelector("#play .learn-section");
+  if (!host || panel) return null;
+  panel = document.createElement("div");
+  panel.id = "online-panel";
+  panel.className = "learn-panel online-panel";
+  panel.hidden = true;
+  host.prepend(panel);
+  panel.addEventListener("click", handleClick);
+  // custom time control: remember it and un-highlight the presets
+  panel.addEventListener("input", (e) => {
+    if (e.target.id === "ol-name") {
+      const v = cleanName(e.target.value);
+      if (v) writeStr(NAME_KEY, v);
+      return;
+    }
+    if (e.target.id !== "ol-min" && e.target.id !== "ol-inc") return;
+    const min = MIN_LADDER[Number($("ol-min").value)] ?? 5;
+    const inc = INC_LADDER[Number($("ol-inc").value)] ?? 0;
+    savePrefs({ ...prefs(), base: min * 60, inc, custom: true });
+    $("ol-min-v").textContent = min;
+    $("ol-inc-v").textContent = inc;
+    $("ol-sum-t").textContent = `${min}+${inc}`;
+    $("ol-sum-c").textContent = tcCategory({ base: min * 60, inc });
+  });
+
+  // result card on the board
+  const wrap = document.querySelector("#play .board-wrap");
+  overlay = document.createElement("div");
+  overlay.className = "drill-complete-overlay bot-result-overlay";
+  overlay.hidden = true;
+  overlay.innerHTML = `<div class="drill-complete-card bot-result-card"><div class="bot-result-icon ol-r-icon"></div>
+    <h2 class="ol-r-title"></h2><p class="ol-r-text"></p>
+    <div class="drill-complete-buttons"><button type="button" data-ol="rematch">Rematch</button><button type="button" data-ol="analyse">Analyse</button><button type="button" data-ol="close">Close</button></div></div>`;
+  wrap?.appendChild(overlay);
+  overlay.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.ol === "close") overlay.hidden = true;
+    else if (b.dataset.ol) action(b.dataset.ol);
+  });
+
+  // an invite link opened while the site is already loaded
+  window.addEventListener("hashchange", () => {
+    const m = /^#online\/([a-z0-9]{8})/i.exec(location.hash);
+    if (!m) return;
+    const id = m[1].toLowerCase();
+    if (id === S.id) return;
+    ctx.showPage("online");
+    if (pageOpen) {
+      resetBoardForNew();
+      ctx.game.reset();
+      listen(id);
+    }
+  });
+
+  return {
+    onPage,
+    enter,
+    leave,
+    canMove,
+    premoveCtx,
+    premoveRaw,
+    afterMove,
+    decorateStrips,
+    paintStatus,
+  };
+}

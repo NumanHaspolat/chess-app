@@ -1,5 +1,6 @@
 import { onLangChange } from "./src/i18n.js";
 import { initNavGroups } from "./src/nav-groups.js";
+import { initOnline } from "./online.js";
 import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.0.0/+esm";
 import { createPieceEl, preloadPieces } from "./src/pieces.js";
 import { Repertoire } from "./src/repertoire.js";
@@ -232,6 +233,8 @@ const botEngine = new BotEngine();
 setTimeout(() => botEngine.warmUp(), 2000);
 let bot = null; // { elo, humanColor, openingId, token, thinking, over }
 let botPageOpen = false;
+let online = null; // online play (online.js)
+const onlineOn = () => !!online?.onPage();
 let botSavedPlay = null;
 let viewPly = null;
 let view = game;
@@ -3168,6 +3171,8 @@ function renderStrips() {
 
   renderStrip(stripBottomEl, bottomColor, material);
   renderStrip(stripTopEl, topColor, material);
+  if (onlineOn())
+    online.decorateStrips(stripTopEl, stripBottomEl, topColor, bottomColor);
 }
 
 // ==========================================
@@ -3392,7 +3397,8 @@ function update(animate = true) {
     !document.querySelector("#play").hidden &&
     !lesson &&
     !trainMode &&
-    !botPageOpen;
+    !botPageOpen &&
+    !onlineOn();
 
   if (analysisPanel) analysisPanel.hidden = !showAnalysis;
 
@@ -3410,6 +3416,7 @@ function update(animate = true) {
   renderBoard(animate);
   renderStrips();
   renderStatus();
+  if (onlineOn()) online.paintStatus();
   renderOpening();
   renderRepertoire();
   renderMoves();
@@ -3439,6 +3446,7 @@ function playMove(from, to, promotion = "q", byDrill = false, animate = true) {
     renderBoard();
     return;
   }
+  if (onlineOn() && !byDrill && !online.canMove()) return;
   if (
     botPageOpen &&
     !byDrill &&
@@ -3585,6 +3593,7 @@ function playMove(from, to, promotion = "q", byDrill = false, animate = true) {
   }
 
   if (bot) botAfterMove();
+  if (onlineOn() && !byDrill) online.afterMove(move);
 }
 
 function handleTrainMistake(expectedMove, playedMove) {
@@ -3783,6 +3792,7 @@ function continueTrain() {
 
 boardEl?.addEventListener("pointerdown", (e) => {
   const pm = playPremoveCtx();
+  if (onlineOn() && !online.canMove() && !pm) return;
   if (
     botPageOpen &&
     (!bot || bot.over || (game.turn() !== bot.humanColor && !pm))
@@ -4199,6 +4209,7 @@ window.addEventListener("keydown", (e) => {
 });
 
 undoBtnEl?.addEventListener("click", () => {
+  if (onlineOn()) return;
   if (botPageOpen) {
     botTakeback();
     return;
@@ -4216,6 +4227,7 @@ document.getElementById("btn-flip")?.addEventListener("click", () => {
 });
 
 document.getElementById("btn-reset")?.addEventListener("click", () => {
+  if (onlineOn()) return;
   if (botPageOpen) {
     botNewGame();
     return;
@@ -4699,6 +4711,7 @@ const pmHas = (list, name) =>
 // Ana tahta (Play sayfası): Stockfish veya opening Train rakip sırasındayken
 function playPremoveCtx() {
   if (!premoveOpts().on) return null;
+  if (onlineOn()) return online.premoveCtx();
   if (botPageOpen) {
     if (bot && !bot.over && bot.thinking)
       return { list: bot.premoves, color: bot.humanColor };
@@ -4713,13 +4726,30 @@ function playPremoveCtx() {
 
 // Gösterim için ham liste (bekleyen ön hamleler)
 function playPremoveRaw() {
+  if (onlineOn()) return online.premoveRaw();
   if (botPageOpen) return bot?.premoves;
   if (trainMode) return lesson?.premoves;
   return null;
 }
 
 // Play tahtasında bekleyen ön hamleyi uygula
+// Online play: run the queued premove once it is my turn
+function onlineRunPremove(list) {
+  if (!list?.length) return;
+  const pm = list.shift();
+  if (!premoveOpts().on || !online?.canMove() || !pmLegal(game, pm)) {
+    list.length = 0;
+    renderBoard();
+    return;
+  }
+  setTimeout(() => {
+    if (online?.canMove())
+      playMove(pm.from, pm.to, pm.promotion || "q", false, true);
+  }, 80);
+}
+
 function playRunPremove(list) {
+  if (onlineOn()) return onlineRunPremove(list);
   if (!list?.length) return;
   const pm = list.shift();
   const cancelAll = () => {
@@ -8595,13 +8625,16 @@ const pages = {
 
 function showPage(pageName) {
   setHelpPage(pageName);
-  const visiblePage = pageName === "bot" ? "play" : pageName;
+  const visiblePage =
+    pageName === "bot" || pageName === "online" ? "play" : pageName;
   Object.entries(pages).forEach(([name, element]) => {
     if (element) element.hidden = name !== visiblePage;
   });
 
+  if (pageName !== "online" && onlineOn()) online.leave();
   if (pageName === "bot") enterBotPage();
   else if (botPageOpen) leaveBotPage();
+  if (pageName === "online") online?.enter();
 
   navLinks.forEach((link) => {
     link.classList.toggle(
@@ -8704,6 +8737,35 @@ brandLink?.addEventListener("click", (event) => {
 });
 
 try {
+  online = initOnline({
+    game,
+    Chess,
+    statusEl,
+    createPieceEl,
+    getOrientation: () => orientation,
+    setOrientation: (c) => {
+      orientation = c;
+    },
+    getViewPly: () => viewPly,
+    resetView: () => {
+      viewPly = null;
+    },
+    clearSelection,
+    update: (a) => update(a),
+    playRemote: (from, to, promo) => playMove(from, to, promo, true, true),
+    runPremove: (list) => playRunPremove(list),
+    showPage: (p) => showPage(p),
+    analyse: (pgn, orient, white, black, you) => {
+      showPage("analyse");
+      history.replaceState(null, "", "#analyse");
+      loadAnalyseGame(pgn, orient, white, black, you);
+    },
+  });
+} catch (e) {
+  console.warn("[online] init failed", e);
+}
+
+try {
   onLangChange(() => setTimeout(updateNavIndicator, 80));
   initNavGroups(updateNavIndicator);
 } catch (e) {
@@ -8768,8 +8830,10 @@ try {
 
 // Landing page: open the page from the address (#play, #analyse ...) or Home.
 {
-  const start = location.hash.slice(1);
-  showPage(pages[start] || start === "bot" ? start : "home");
+  const start = location.hash.slice(1).split("/")[0];
+  showPage(
+    pages[start] || start === "bot" || start === "online" ? start : "home",
+  );
 }
 
 document

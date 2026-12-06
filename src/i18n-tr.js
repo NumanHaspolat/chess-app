@@ -4,5 +4,6 @@ import help from "./tr/help.js";
 import account from "./tr/account.js";
 import game from "./tr/game.js";
 import extras from "./tr/extras.js";
+import online from "./tr/online.js";
 
-export default { ...ui, ...help, ...account, ...game, ...extras };
+export default { ...ui, ...help, ...account, ...game, ...extras, ...online };

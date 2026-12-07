@@ -9809,3 +9809,41 @@ button.nav-group-btn:hover,
     transform: scale(0.8);
   }
 }
+
+/* searching: two pieces (white / black) orbit each other while the ripples spread */
+.ol-radar b.ol-pair {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  font-size: 0;
+  animation: ol-orbit 2.2s cubic-bezier(0.6, 0, 0.4, 1) infinite;
+}
+.ol-pair u {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  border-radius: 50%;
+  text-decoration: none;
+  border: 2px solid var(--accent-strong);
+}
+.ol-pair u:first-child {
+  background: #f4f0e8;
+  transform: translateX(-12px);
+}
+.ol-pair u:last-child {
+  background: #1d1612;
+  transform: translateX(12px);
+}
+@keyframes ol-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ol-radar b.ol-pair {
+    animation: none;
+  }
+}

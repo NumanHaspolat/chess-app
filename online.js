@@ -706,6 +706,7 @@ async function joinGame(id, { name, guest }) {
 // No server code is needed: joining is the same transaction as joining by link, so a rating or a
 // Cloud-Function matcher can replace this later without touching the game itself.
 let OPEN = []; // fresh seeks of other players
+let OPEN_ERR = ""; // why the list cannot load (usually: Firestore rules not published)
 let openUnsub = null;
 const seekRef = (id) => doc(db, "seeks", id);
 const seekFresh = (s) => Date.now() - msOf(s.createdAt) < SEEK_FRESH;
@@ -773,6 +774,11 @@ async function quickMatch(nm) {
     await publishSeek(id, { ...nm, base, inc });
   } catch (e) {
     console.warn("[online] could not publish the seek", e?.code || e);
+    toast({
+      title: "Others cannot see your search",
+      text: "Publish the new Firestore rules (seeks) so open games work. You can still invite a friend.",
+      kind: "info",
+    });
   }
   S.searchStart = Date.now();
   history.replaceState(null, "", `#online/${id}`);
@@ -831,11 +837,14 @@ function watchOpen(want) {
       (snap) => {
         const out = [];
         snap.forEach((d) => out.push(d.data()));
+        OPEN_ERR = "";
         OPEN = out.filter((x) => x.uid !== uid && seekFresh(x));
         paintOpen();
         tieBreak();
       },
-      () => {
+      (e) => {
+        console.warn("[online] open games list failed", e?.code || e);
+        OPEN_ERR = e?.code || "error";
         OPEN = [];
         paintOpen();
       },
@@ -851,6 +860,8 @@ function openRows() {
   const rows = OPEN.slice()
     .sort((a, b) => msOf(b.createdAt) - msOf(a.createdAt))
     .slice(0, 12);
+  if (OPEN_ERR)
+    return `<p class="ol-empty">The list could not be loaded (${esc(OPEN_ERR)}). Publish the updated Firestore rules.</p>`;
   if (!rows.length)
     return `<p class="ol-empty">No open games right now. Hit “Find opponent” and wait here, or invite a friend.</p>`;
   return rows
@@ -1053,7 +1064,7 @@ function renderWaiting() {
   const meta = `<p class="ol-meta"><b>${esc(tcLabel(d.tc))}</b> · <span>${tcCategory(d.tc)}</span> · <span>Casual</span></p>`;
   if (d.seek) {
     panel.innerHTML = `<h2>Searching for an opponent…</h2>
-      <div class="ol-radar" aria-hidden="true"><i></i><i></i><i></i><b>♞</b></div>
+      <div class="ol-radar" aria-hidden="true"><i></i><i></i><i></i><b class="ol-pair"><u></u><u></u></b></div>
       <p class="ol-search-time"><span id="ol-search-t">0:00</span></p>
       ${meta}
       <p class="ol-lead">You will be paired automatically with the next player who wants ${esc(tcLabel(d.tc))}. Keep this page open.</p>

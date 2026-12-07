@@ -68,6 +68,11 @@ export default {
   spectating: "izleniyor",
   Abort: "İptal et",
   "Quick match": "Hızlı eşleşme",
+  "Others cannot see your search": "Başkaları aramanı göremiyor",
+  "Publish the new Firestore rules (seeks) so open games work. You can still invite a friend.":
+    "Açık oyunlar için yeni Firestore kurallarını (seeks) yayınla. Arkadaşını yine de davet edebilirsin.",
+  "The list could not be loaded ({e}). Publish the updated Firestore rules.":
+    "Liste yüklenemedi ({e}). Güncel Firestore kurallarını yayınla.",
   "Play a friend": "Arkadaşla oyna",
   "Find opponent": "Rakip bul",
   "Looking for an opponent…": "Rakip aranıyor…",

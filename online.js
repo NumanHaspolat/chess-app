@@ -205,7 +205,7 @@ function avatarHtml(p, cls = "") {
   const name = p?.name || "?";
   let h = 0;
   for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  const initial = esc([...name.trim()][0]?.toUpperCase() || "?");
+  const initial = esc(p?.initial || [...name.trim()][0]?.toUpperCase() || "?");
   const bg = AV_COLORS[h % AV_COLORS.length];
   const img = /^https:\/\//.test(p?.photo || "")
     ? `<img src="${esc(p.photo)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()" />`
@@ -368,14 +368,54 @@ function afterMove(move) {
 }
 
 // strips: add the player names and the clocks around the board
+// before a game exists the cards still show: "you" at the bottom, "opponent" on top, and the chosen time on both clocks
+function previewPlayers() {
+  const me = myName();
+  const nm = me.guest ? cleanName($("ol-name")?.value) || guestName() : me.name;
+  return {
+    me: { name: nm, guest: me.guest, photo: myPhoto() },
+    opp: {
+      name: "Opponent",
+      guest: false,
+      photo: "",
+      ghost: true,
+      initial: "?",
+    },
+  };
+}
+function paintPreview() {
+  const t = fmtClock(prefs().base * 1000);
+  document.querySelectorAll("#play .ol-clock.pre").forEach((el) => {
+    if (el.textContent !== t) el.textContent = t;
+  });
+}
+function decoratePreview(topEl, bottomEl, topColor, bottomColor) {
+  const { me, opp } = previewPlayers();
+  const add = (el, p, color, you) => {
+    if (!el) return;
+    const wrap = document.createElement("span");
+    wrap.className = "ol-who";
+    wrap.innerHTML = `${avatarHtml(p, p.ghost ? "ghost" : "")}<span class="strip-name ol-name"><b${you ? " data-you-name" : ""}>${esc(p.name)}</b><small>${you ? "You" : "Waiting for a game"}</small></span>`;
+    el.prepend(wrap);
+    const clock = document.createElement("span");
+    clock.className = "ol-clock pre";
+    clock.dataset.olClock = color;
+    el.appendChild(clock);
+  };
+  add(topEl, opp, topColor, false);
+  add(bottomEl, me, bottomColor, true);
+  paintPreview();
+}
+
 function decorateStrips(topEl, bottomEl, topColor, bottomColor) {
-  if (!pageOpen || !S.doc) return;
+  if (!pageOpen) return;
+  if (!S.doc) return decoratePreview(topEl, bottomEl, topColor, bottomColor);
   const add = (el, color) => {
     if (!el) return;
     const p = S.doc.players?.[color];
     const wrap = document.createElement("span");
     wrap.className = "ol-who";
-    wrap.innerHTML = `${avatarHtml(p)}<span class="strip-name ol-name"><b>${esc(p?.name || "Waiting…")}</b><small>${p?.guest ? '<em class="ol-guest">guest</em> · ' : ""}${colorName(color)}</small></span>`;
+    wrap.innerHTML = `${avatarHtml(p)}<span class="strip-name ol-name"><b>${esc(p?.name || "Waiting…")}</b>${p?.guest ? '<small><em class="ol-guest">guest</em></small>' : ""}</span>`;
     el.prepend(wrap);
     const clock = document.createElement("span");
     clock.className = "ol-clock";
@@ -1063,6 +1103,7 @@ function renderLobby() {
     </div>
     ${colors}
     ${action}`;
+  paintPreview();
 }
 
 function renderJoin() {
@@ -1457,6 +1498,9 @@ export function initOnline(c) {
     if (e.target.id === "ol-name") {
       const v = cleanName(e.target.value);
       if (v) writeStr(NAME_KEY, v);
+      document
+        .querySelectorAll("#play [data-you-name]")
+        .forEach((b) => (b.textContent = v || guestName()));
       return;
     }
     if (e.target.id !== "ol-min" && e.target.id !== "ol-inc") return;
@@ -1467,6 +1511,7 @@ export function initOnline(c) {
     $("ol-inc-v").textContent = inc;
     $("ol-sum-t").textContent = `${min}+${inc}`;
     $("ol-sum-c").textContent = tcCategory({ base: min * 60, inc });
+    paintPreview();
   });
 
   // result card on the board

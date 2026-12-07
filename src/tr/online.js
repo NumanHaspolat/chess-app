@@ -68,6 +68,7 @@ export default {
   spectating: "izleniyor",
   Abort: "İptal et",
   "Quick match": "Hızlı eşleşme",
+  "Waiting for a game": "Oyun bekleniyor",
   "Others cannot see your search": "Başkaları aramanı göremiyor",
   "Publish the new Firestore rules (seeks) so open games work. You can still invite a friend.":
     "Açık oyunlar için yeni Firestore kurallarını (seeks) yayınla. Arkadaşını yine de davet edebilirsin.",

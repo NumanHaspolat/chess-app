@@ -9919,3 +9919,76 @@ button.nav-group-btn:hover,
     animation: none;
   }
 }
+
+/* clock colour = piece colour: white player's clock is white, black player's is black */
+.strip .ol-clock[data-ol-clock="w"] {
+  background: #f4f0e8;
+  color: #1d1612;
+  border-color: #f4f0e8;
+}
+.strip .ol-clock[data-ol-clock="b"] {
+  background: #14100d;
+  color: #f4f0e8;
+  border-color: #3a322b;
+}
+.strip .ol-clock[data-ol-clock].running {
+  box-shadow:
+    0 0 0 3px var(--accent-strong),
+    0 0 14px color-mix(in srgb, var(--accent-strong) 55%, transparent);
+}
+.strip .ol-clock[data-ol-clock="w"]:not(.running) {
+  opacity: 0.72;
+}
+.strip .ol-clock[data-ol-clock="b"]:not(.running) {
+  opacity: 0.8;
+}
+.strip .ol-clock[data-ol-clock="w"].low.running {
+  background: #ffe3e0;
+  color: #b3261e;
+  border-color: #e5534b;
+  box-shadow: 0 0 0 3px #e5534b;
+}
+.strip .ol-clock[data-ol-clock="b"].low.running {
+  background: #3a1210;
+  color: #ff8a80;
+  border-color: #e5534b;
+  box-shadow: 0 0 0 3px #e5534b;
+}
+
+/* before a game: ghost opponent card, the clocks preview the chosen time */
+.ol-av.ghost {
+  background: color-mix(in srgb, var(--text-muted) 35%, var(--control));
+}
+.ol-av.ghost b {
+  opacity: 0.8;
+}
+.strip .ol-clock.pre {
+  opacity: 0.85;
+}
+
+/* clock digits exactly centred: trim the font's extra top/bottom space, no trailing letter-spacing */
+.strip .ol-clock {
+  display: block;
+  letter-spacing: 0;
+  line-height: 1;
+  padding: 10px 14px;
+
+  text-align: center; 
+}
+@supports (text-box: trim-both cap alphabetic) {
+  .strip .ol-clock {
+    text-box: trim-both cap alphabetic;
+    padding: 12px 12px;
+      padding-right: 10px;
+  }
+}
+@media (max-width: 480px) {
+  .strip .ol-clock {
+    padding: 9px 10px;
+  }
+  @supports (text-box: trim-both cap alphabetic) {
+    .strip .ol-clock {
+      padding: 11px 10px;
+    }
+  }
+}

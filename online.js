@@ -8,7 +8,7 @@
 //  - The board is the normal Explorer board (all board features, premoves, arrows ...). main.js only
 //    calls the small API returned by initOnline(); the legality of every move is checked by chess.js.
 //  - Clocks: each player's browser measures its own thinking time and writes the remaining time with the move.
-import { getNick } from "./src/cloud.js";
+import { getNick, currentUser } from "./src/cloud.js";
 import { qrSvg } from "./src/qr.js";
 import { toast } from "./src/toast.js";
 import {
@@ -181,6 +181,38 @@ function newId() {
 }
 
 // ------------------------------------------------------------------ names & time control helpers
+// profile picture of a signed-in player (Google photo); guests get a coloured initial instead
+function myPhoto() {
+  try {
+    const u = currentUser();
+    const p = u?.photoURL || "";
+    return /^https:\/\//.test(p) && p.length <= 300 ? p : "";
+  } catch {
+    return "";
+  }
+}
+const AV_COLORS = [
+  "#e07a5f",
+  "#3d8bfd",
+  "#2ea87e",
+  "#b86bd6",
+  "#d9a441",
+  "#e0597a",
+  "#4bb3c4",
+  "#7c8cf0",
+];
+function avatarHtml(p, cls = "") {
+  const name = p?.name || "?";
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const initial = esc([...name.trim()][0]?.toUpperCase() || "?");
+  const bg = AV_COLORS[h % AV_COLORS.length];
+  const img = /^https:\/\//.test(p?.photo || "")
+    ? `<img src="${esc(p.photo)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()" />`
+    : "";
+  return `<span class="ol-av ${cls}" style="--av:${bg}"><b>${initial}</b>${img}</span>`;
+}
+
 function myName() {
   let n = "";
   try {
@@ -341,10 +373,10 @@ function decorateStrips(topEl, bottomEl, topColor, bottomColor) {
   const add = (el, color) => {
     if (!el) return;
     const p = S.doc.players?.[color];
-    const name = document.createElement("span");
-    name.className = "strip-name ol-name";
-    name.innerHTML = `${esc(p?.name || "Waiting…")}${p?.guest ? ' <em class="ol-guest">guest</em>' : ""}`;
-    el.prepend(name);
+    const wrap = document.createElement("span");
+    wrap.className = "ol-who";
+    wrap.innerHTML = `${avatarHtml(p)}<span class="strip-name ol-name"><b>${esc(p?.name || "Waiting…")}</b><small>${p?.guest ? '<em class="ol-guest">guest</em> · ' : ""}${colorName(color)}</small></span>`;
+    el.prepend(wrap);
     const clock = document.createElement("span");
     clock.className = "ol-clock";
     clock.dataset.olClock = color;
@@ -668,7 +700,7 @@ async function createGame({ name, guest, base, inc, color, seek = false }) {
     host: uid,
     createdAt: serverTimestamp(),
     tc: { base, inc },
-    players: { [me]: { uid, name, guest, rating: null } },
+    players: { [me]: { uid, name, guest, rating: null, photo: myPhoto() } },
     moves: [],
     clk: { w: ms, b: ms },
     drawOffer: null,
@@ -692,7 +724,7 @@ async function joinGame(id, { name, guest }) {
     if (d.players?.[other(free)]?.uid === uid)
       throw new Error("You cannot join your own game.");
     tx.update(gameRef(id), {
-      [`players.${free}`]: { uid, name, guest, rating: null },
+      [`players.${free}`]: { uid, name, guest, rating: null, photo: myPhoto() },
       status: "active",
       startedAt: serverTimestamp(),
       lastAt: serverTimestamp(),
@@ -1112,7 +1144,7 @@ function renderGame(d) {
     const p = d.players?.[c];
     const live = !over && d.status === "active" && turn === c;
     return `<div class="ol-pcard${live ? " turn" : ""}${label === "you" ? " me" : ""}">
-      <i class="ol-dot c-${c}"></i>
+      ${avatarHtml(p, "sm")}
       <span class="ol-pname">${esc(p?.name || "…")}${p?.guest ? ' <em class="ol-guest">guest</em>' : ""}</span>
       <span class="ol-pwho">${label === "you" ? "You" : label === "opp" ? "Opponent" : colorName(c)}</span>
     </div>`;

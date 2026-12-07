@@ -9411,37 +9411,121 @@ button.nav-group-btn:hover,
   }
 }
 
-/* clocks in the strips above and below the board */
-.strip .ol-clock {
-  margin-left: auto;
-  min-width: 76px;
-  padding: 5px 14px;
-  margin-top: 0;
-  margin-bottom: 0;
+/* player strips: avatar + name on the left, a big clock on the right */
+.ol-who {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.ol-av {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--av, #3d8bfd);
+  color: #fff;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.14) inset,
+    0 2px 6px rgba(0, 0, 0, 0.35);
+}
+.ol-av b {
+  font-size: 1.05rem;
+  line-height: 1;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+.ol-av img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ol-av.sm {
+  width: 30px;
+  height: 30px;
   border-radius: 8px;
-  background: var(--control);
-  border: 1px solid var(--panel-border);
-  color: var(--text-muted);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-  letter-spacing: 0.02em;
 }
-.strip .ol-clock.running {
-  color: var(--text);
-  border-color: var(--accent-strong);
-  background: color-mix(in srgb, var(--accent) 18%, var(--control));
-}
-.strip .ol-clock.low.running {
-  color: #ff8a80;
-  border-color: #e5534b;
-  background: color-mix(in srgb, #e5534b 20%, var(--control));
+.ol-av.sm b {
+  font-size: 0.9rem;
 }
 .strip .ol-name {
-  max-width: 45%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  max-width: none;
+}
+.strip .ol-name b {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 1rem;
+  line-height: 1.15;
+  color: var(--text);
+}
+.strip .ol-name small {
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.strip .ol-clock {
+  margin-left: auto;
+  flex: none;
+  min-width: 92px;
+  padding: 7px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, #000 38%, var(--control));
+  border: 1px solid var(--panel-border);
+  color: color-mix(in srgb, var(--text) 78%, transparent);
+  font-size: 1.3rem;
+  line-height: 1;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  letter-spacing: 0.03em;
+  transition:
+    background 0.2s,
+    color 0.2s,
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+.strip .ol-clock.running {
+  color: #0d1a14;
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  box-shadow: 0 0 0 3px
+    color-mix(in srgb, var(--accent-strong) 30%, transparent);
+}
+.strip .ol-clock.low.running {
+  color: #fff;
+  background: #e5534b;
+  border-color: #ff8a80;
+  box-shadow: 0 0 0 3px color-mix(in srgb, #e5534b 35%, transparent);
+  animation: ol-low 1s ease-in-out infinite;
+}
+@keyframes ol-low {
+  50% {
+    box-shadow: 0 0 0 6px color-mix(in srgb, #e5534b 0%, transparent);
+  }
+}
+@media (max-width: 480px) {
+  .ol-av {
+    width: 34px;
+    height: 34px;
+  }
+  .strip .ol-clock {
+    min-width: 82px;
+    font-size: 1.15rem;
+    padding: 6px 10px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .ol-pulse {
@@ -9453,14 +9537,14 @@ button.nav-group-btn:hover,
 #play.online-on .strip {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding-top: 8px;
-  padding-bottom: 8px;
+  gap: 10px;
+  min-height: 56px;
+  margin: 6px 0;
+  padding: 8px 10px;
   box-sizing: border-box;
-}
-#play.online-on .strip .ol-name {
-  line-height: 1.2;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--control) 55%, transparent);
+  border: 1px solid var(--panel-border);
 }
 
 /* draw offer: small notice on the board */
@@ -9748,21 +9832,9 @@ button.nav-group-btn:hover,
   border-color: var(--accent-strong);
   background: color-mix(in srgb, var(--accent) 14%, var(--control));
 }
-.ol-pcard.turn .ol-dot {
+.ol-pcard.turn .ol-av {
   box-shadow: 0 0 0 3px
     color-mix(in srgb, var(--accent-strong) 45%, transparent);
-}
-.ol-dot {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  border: 1.5px solid #bbb;
-}
-.ol-dot.c-w {
-  background: #f4f0e8;
-}
-.ol-dot.c-b {
-  background: #1d1612;
 }
 .ol-pname {
   overflow: hidden;

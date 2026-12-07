@@ -9972,7 +9972,6 @@ button.nav-group-btn:hover,
   letter-spacing: 0;
   line-height: 1;
   padding: 10px 14px;
-
   text-align: center; 
 }
 @supports (text-box: trim-both cap alphabetic) {

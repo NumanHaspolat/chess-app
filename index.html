@@ -41,7 +41,6 @@
       content="https://YOUR-DOMAIN/assets/og-image.png"
     />
     <link rel="stylesheet" href="style.css" />
-    <link rel="stylesheet" href="online.css" />
     <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
     <link
@@ -1274,6 +1273,7 @@
         <button class="profile-tab" data-tab="puzzles" role="tab">
           Puzzles
         </button>
+        <button class="profile-tab" data-tab="games" role="tab">Games</button>
         <button class="profile-tab" data-tab="achievements" role="tab">
           ★ Achievements
         </button>
@@ -1412,6 +1412,11 @@
             Show more
           </button>
         </div>
+      </div>
+
+      <!-- GAMES (online game history, filled by games.js) -->
+      <div class="profile-pane" data-pane="games" hidden>
+        <div id="games-root" class="games-root"></div>
       </div>
 
       <!-- ACHIEVEMENTS -->

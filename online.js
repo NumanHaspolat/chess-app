@@ -10,6 +10,7 @@
 //  - Clocks: each player's browser measures its own thinking time and writes the remaining time with the move.
 import { getNick, currentUser } from "./src/cloud.js";
 import { qrSvg } from "./src/qr.js";
+import { initGames } from "./games.js";
 import { toast } from "./src/toast.js";
 import {
   initializeApp,
@@ -33,6 +34,8 @@ import {
   query,
   where,
   limit,
+  orderBy,
+  startAfter,
   onSnapshot,
   runTransaction,
   serverTimestamp,
@@ -79,7 +82,7 @@ const PRESETS = [
     ],
   },
   {
-    group: "Classical",
+    group: "Classic",
     list: [
       [30, 0],
       [30, 20],
@@ -126,6 +129,7 @@ function freshState() {
     lastOfferAt: 0,
     applying: false, // writing my new rating
     ratingErr: false,
+    histSaved: false, // the finished game was copied to my history
   };
 }
 
@@ -279,8 +283,13 @@ function tcCategory(tc) {
   if (total < 180) return "Bullet";
   if (total < 480) return "Blitz";
   if (total < 1500) return "Rapid";
-  return "Classical";
+  return "Classic";
 }
+// internal id of a speed (used in Firestore paths, rules and CSS classes): "classical" stays for the long one
+const catId = (tc) => {
+  const c = tcCategory(tc).toLowerCase();
+  return c === "classic" ? "classical" : c;
+};
 function fmtClock(ms) {
   ms = Math.max(0, ms);
   if (ms < 10000) {
@@ -696,7 +705,10 @@ function onSnap(snap) {
         }, 250);
     }
   }
-  if (d.status === "over") stopTimerSoon();
+  if (d.status === "over") {
+    saveHistory(d);
+    stopTimerSoon();
+  }
 }
 function stopTimerSoon() {
   // keep the displayed clocks, stop counting
@@ -807,7 +819,7 @@ const freshRatings = (loaded) => ({
   ...Object.fromEntries(CATS.map((c) => [c, { rating: 1500, games: 0 }])),
 });
 let MYR = freshRatings(false);
-const catOf = (tc) => tcCategory(tc).toLowerCase();
+const catOf = (tc) => catId(tc);
 const myR = (tc) => MYR[catOf(tc)];
 const ratingRef = (id, cat) => doc(db, "ratings", id, "cats", cat);
 // public board entry (only players with a settled rating): ratingBoard/{speed}/players/{uid}
@@ -1209,7 +1221,7 @@ function openRows() {
   return rows
     .map(
       (r) =>
-        `<button type="button" class="ol-row cat-${tcCategory(r.tc).toLowerCase()}" data-seek="${esc(r.gameId)}">
+        `<button type="button" class="ol-row cat-${catId(r.tc)}" data-seek="${esc(r.gameId)}">
           <span class="ol-row-name">${esc(r.name)} <em class="ol-rt">${esc(ratingTag(r))}</em>${r.rated ? ' <em class="ol-rated">rated</em>' : ""}</span>
           <b>${esc(tcLabel(r.tc))}</b><small>${tcCategory(r.tc)}</small></button>`,
     )
@@ -1352,7 +1364,7 @@ function renderLobby() {
   const tiles = PRESETS.flatMap((g) => g.list.map(([m, i]) => [m, i, g.group]))
     .map(
       ([m, i, g]) =>
-        `<button type="button" class="ol-tile cat-${g.toLowerCase()}${!custom && isPreset(m, i) ? " on" : ""}" data-tc="${m}|${i}"><b>${m}+${i}</b><small>${g}</small></button>`,
+        `<button type="button" class="ol-tile cat-${g === "Classic" ? "classical" : g.toLowerCase()}${!custom && isPreset(m, i) ? " on" : ""}" data-tc="${m}|${i}"><b>${m}+${i}</b><small>${g}</small></button>`,
     )
     .join("");
   const mi = nearest(MIN_LADDER, Math.round(p.base / 60));
@@ -1567,7 +1579,7 @@ function renderGame(d) {
   }
   paintOffer(offerFromOpp ? opp?.name || "Opponent" : null);
   panel.innerHTML = `${head}
-    <p class="ol-chips"><span class="ol-chip2">${esc(tcLabel(d.tc))}</span><span class="ol-chip2 cat-${tcCategory(d.tc).toLowerCase()}">${tcCategory(d.tc)}</span><span class="ol-chip2 ${gameMode(d) === "Rated" ? "rated" : ""}">${gameMode(d)}</span>${S.me ? "" : '<span class="ol-chip2">Spectating</span>'}</p>
+    <p class="ol-chips"><span class="ol-chip2">${esc(tcLabel(d.tc))}</span><span class="ol-chip2 cat-${catId(d.tc)}">${tcCategory(d.tc)}</span><span class="ol-chip2 ${gameMode(d) === "Rated" ? "rated" : ""}">${gameMode(d)}</span>${S.me ? "" : '<span class="ol-chip2">Spectating</span>'}</p>
     <p class="ol-result">${over ? esc(resultText()) : ""}</p>
     <p id="ol-rating-line" class="ol-rating-line" hidden></p>
     ${actions}
@@ -1750,6 +1762,61 @@ function resetBoardForNew() {
   if (overlay) overlay.hidden = true;
 }
 
+// ------------------------------------------------------------------ game history (Profile > Games)
+// gameHistory/{uid}/games/{gameId}: one small record per finished game of a signed-in player (private to that player).
+const histCol = () => collection(db, "gameHistory", uid, "games");
+async function histList(after, n = 30) {
+  if (!realUser()) return { guest: true, rows: [], more: false, last: null };
+  await ready();
+  const parts = [orderBy("t", "desc")];
+  if (after) parts.push(startAfter(after));
+  parts.push(limit(n));
+  const snap = await getDocs(query(histCol(), ...parts));
+  return {
+    rows: snap.docs.map((x) => {
+      const v = x.data();
+      return { id: x.id, ...v, t: v.t?.toMillis?.() || 0 };
+    }),
+    last: snap.docs[snap.docs.length - 1] || null,
+    more: snap.size === n,
+  };
+}
+async function histDelete(id) {
+  await ready();
+  await deleteDoc(doc(db, "gameHistory", uid, "games", id));
+}
+// called on every snapshot of a finished game; saves once. A rated game waits until its rating result is known.
+function saveHistory(d) {
+  if (S.histSaved || !S.me || d.status !== "over") return;
+  if (d.reason === "aborted" || d.reason === "cancelled") return;
+  if (!["1-0", "0-1", "1/2-1/2"].includes(d.result)) return;
+  const me = d.players?.[S.me];
+  if (!me || me.guest || (d.moves?.length || 0) < 2) return;
+  if (isRatedGame(d) && !d.applied?.[uid] && !S.ratingErr) return;
+  S.histSaved = true;
+  const a = d.applied?.[uid];
+  const w = d.players.w || {};
+  const b = d.players.b || {};
+  const int = (v) => (Number.isInteger(v) ? v : null);
+  setDoc(doc(db, "gameHistory", uid, "games", S.id), {
+    t: serverTimestamp(),
+    color: S.me,
+    result: d.result,
+    reason: String(d.reason || "").slice(0, 20),
+    base: d.tc.base,
+    inc: d.tc.inc,
+    rated: isRatedGame(d),
+    cat: catId(d.tc),
+    wName: String(w.name || "White").slice(0, 24),
+    bName: String(b.name || "Black").slice(0, 24),
+    wRating: w.guest ? null : int(w.rating),
+    bRating: b.guest ? null : int(b.rating),
+    moves: d.moves.slice(0, 600),
+    delta: a ? int(a.d) : null,
+    after: a ? int(a.r) : null,
+  }).catch((e) => console.warn("[online] history not saved", e?.code || e));
+}
+
 function analyse() {
   const d = S.doc;
   if (!d || !S.moves.length) return;
@@ -1877,6 +1944,22 @@ export function initOnline(c) {
   panel.hidden = true;
   host.prepend(panel);
   panel.addEventListener("click", handleClick);
+  try {
+    initGames({
+      list: histList,
+      remove: histDelete,
+      signedIn: () => !!realUser(),
+      Chess: c.Chess,
+      analyse: (pgn, orient, white, black, you) =>
+        c.analyse(pgn, orient, white, black, you),
+      play: () => {
+        c.showPage("online");
+        history.replaceState(null, "", "#online");
+      },
+    });
+  } catch (e) {
+    console.warn("[games] init failed", e);
+  }
   // custom time control: remember it and un-highlight the presets
   panel.addEventListener("input", (e) => {
     if (e.target.id === "ol-name") {

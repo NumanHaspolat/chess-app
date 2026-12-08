@@ -8,7 +8,7 @@
 //
 // HOW TO RELEASE: whenever you add or rename a file, add it to CORE below and bump VERSION.
 // A new VERSION deletes the old cache, so nobody is stuck on stale files.
-const VERSION = "chexel-v9";
+const VERSION = "chexel-v10";
 const CORE = [
   "./",
   "./index.html",
@@ -26,7 +26,7 @@ const CORE = [
   "./perf-lite.js",
   "./polish.js",
   "./online.js",
-  "./online.css",
+  "./games.js",
   "./leaderboard.js",
   // src modules
   "./src/account-ui.js",

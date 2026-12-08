@@ -106,7 +106,7 @@ const TOPICS = [
       ],
       [
         "Rating",
-        'Everyone starts at 1500. Rated games need an account; guests play casual games and see 1500?. Your first 5 rated games move the rating a lot (200, 140, 80, 50, 30 points between equal players), then it settles down. A "?" means the rating is still being placed. Beating a stronger player earns more and losing to a weaker one costs more. Games against guests, aborted games and very short games never change the rating.',
+        'Everyone starts at 1500 in each speed (bullet, blitz, rapid, classical), and each speed has its own rating. Rated games need an account; guests play casual games and see 1500?. Your first 5 rated games move the rating a lot (200, 140, 80, 50, 30 points between equal players), then it settles down. A "?" means the rating is still being placed. Beating a stronger player earns more and losing to a weaker one costs more. Games against guests, aborted games and very short games never change the rating.',
       ],
       [
         "Create a game",

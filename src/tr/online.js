@@ -68,8 +68,13 @@ export default {
   spectating: "izleniyor",
   Abort: "İptal et",
   Rating: "Puan",
-  'Everyone starts at 1500. Rated games need an account; guests play casual games and see 1500?. Your first 5 rated games move the rating a lot (200, 140, 80, 50, 30 points between equal players), then it settles down. A "?" means the rating is still being placed. Beating a stronger player earns more and losing to a weaker one costs more. Games against guests, aborted games and very short games never change the rating.':
-    'Herkes 1500 ile başlar. Dereceli oyun için hesap gerekir; misafirler dostane oynar ve 1500? görür. İlk 5 dereceli oyun puanı çok oynatır (eşit rakipler arasında 200, 140, 80, 50, 30 puan), sonra puan oturur. "?" puanın henüz yerleşmediği anlamına gelir. Güçlü rakibi yenmek daha çok puan kazandırır, zayıf rakibe yenilmek daha çok kaybettirir. Misafire karşı oynanan, iptal edilen ve çok kısa oyunlar puanı asla değiştirmez.',
+  'Everyone starts at 1500 in each speed (bullet, blitz, rapid, classical), and each speed has its own rating. Rated games need an account; guests play casual games and see 1500?. Your first 5 rated games move the rating a lot (200, 140, 80, 50, 30 points between equal players), then it settles down. A "?" means the rating is still being placed. Beating a stronger player earns more and losing to a weaker one costs more. Games against guests, aborted games and very short games never change the rating.':
+    'Her hız (bullet, blitz, rapid, klasik) için ayrı puanın var ve her biri 1500 ile başlar. Dereceli oyun için hesap gerekir; misafirler dostane oynar ve 1500? görür. İlk 5 dereceli oyun puanı çok oynatır (eşit rakipler arasında 200, 140, 80, 50, 30 puan), sonra puan oturur. "?" puanın henüz yerleşmediği anlamına gelir. Güçlü rakibi yenmek daha çok puan kazandırır, zayıf rakibe yenilmek daha çok kaybettirir. Misafire karşı oynanan, iptal edilen ve çok kısa oyunlar puanı asla değiştirmez.',
+  "Bullet rating": "Bullet puanı",
+  "Blitz rating": "Blitz puanı",
+  "Rapid rating": "Rapid puanı",
+  "Classical rating": "Klasik puanı",
+  Classic: "Klasik",
   Rated: "Dereceli",
   rated: "dereceli",
   "Game type": "Oyun türü",

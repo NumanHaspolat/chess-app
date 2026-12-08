@@ -168,7 +168,7 @@ function ensure() {
   if (db && S.id && S.phase !== "lobby") return; // never swap identity in the middle of a game
   if (db) {
     watchOpen(false);
-    MY = { rating: 1500, games: 0, loaded: false };
+    MYR = freshRatings(false);
   }
   let app =
     want === "account" ? getApps().find((a) => a.name === "[DEFAULT]") : null;
@@ -403,13 +403,7 @@ function previewPlayers() {
   const me = myName();
   const nm = me.guest ? cleanName($("ol-name")?.value) || guestName() : me.name;
   return {
-    me: {
-      name: nm,
-      guest: me.guest,
-      photo: myPhoto(),
-      rating: MY.rating,
-      games: MY.games,
-    },
+    me: { name: nm, guest: me.guest, photo: myPhoto(), ...myR(prefs()) },
     opp: {
       name: "Opponent",
       guest: false,
@@ -420,6 +414,11 @@ function previewPlayers() {
   };
 }
 function paintPreview() {
+  const info = $("ol-rated-info");
+  if (info) info.innerHTML = ratedInfo(prefs());
+  const rt = document.querySelector("#play [data-you-rt]");
+  if (rt && !myName().guest)
+    rt.textContent = ratingTag({ ...myR(prefs()), guest: false });
   const t = fmtClock(prefs().base * 1000);
   document.querySelectorAll("#play .ol-clock.pre").forEach((el) => {
     if (el.textContent !== t) el.textContent = t;
@@ -431,7 +430,7 @@ function decoratePreview(topEl, bottomEl, topColor, bottomColor) {
     if (!el) return;
     const wrap = document.createElement("span");
     wrap.className = "ol-who";
-    wrap.innerHTML = `${avatarHtml(p, p.ghost ? "ghost" : "")}<span class="strip-name ol-name"><b${you ? " data-you-name" : ""}>${esc(p.name)}</b><small>${you ? `${p.guest ? '<em class="ol-guest">guest</em> ' : ""}<em class="ol-rt">${esc(ratingTag(p))}</em>` : "Waiting for a game"}</small></span>`;
+    wrap.innerHTML = `${avatarHtml(p, p.ghost ? "ghost" : "")}<span class="strip-name ol-name"><b${you ? " data-you-name" : ""}>${esc(p.name)}</b><small>${you ? `${p.guest ? '<em class="ol-guest">guest</em> ' : ""}<em class="ol-rt" data-you-rt>${esc(ratingTag(p))}</em>` : "Waiting for a game"}</small></span>`;
     el.prepend(wrap);
     const clock = document.createElement("span");
     clock.className = "ol-clock pre";
@@ -773,8 +772,16 @@ function showResult() {
 const SWING = [200, 140, 80, 50, 30, 15, 10];
 const PLACEMENT = 5;
 const R_FLOOR = 100;
-let MY = { rating: 1500, games: 0, loaded: false };
-const ratingRef = (id) => doc(db, "ratings", id);
+// one rating per speed: bullet, blitz, rapid, classical
+const CATS = ["bullet", "blitz", "rapid", "classical"];
+const freshRatings = (loaded) => ({
+  loaded,
+  ...Object.fromEntries(CATS.map((c) => [c, { rating: 1500, games: 0 }])),
+});
+let MYR = freshRatings(false);
+const catOf = (tc) => tcCategory(tc).toLowerCase();
+const myR = (tc) => MYR[catOf(tc)];
+const ratingRef = (id, cat) => doc(db, "ratings", id, "cats", cat);
 function eloDelta(my, opp, score) {
   const k = 2 * SWING[Math.min(my.games || 0, SWING.length - 1)];
   const e = 1 / (1 + Math.pow(10, ((opp.rating ?? 1500) - my.rating) / 400));
@@ -805,30 +812,34 @@ function isRatedGame(d) {
 }
 async function loadMyRating(force = false) {
   if (myName().guest) {
-    MY = { rating: 1500, games: 0, loaded: true };
-    return MY;
+    MYR = freshRatings(true);
+    return MYR;
   }
-  if (MY.loaded && !force) return MY;
+  if (MYR.loaded && !force) return MYR;
   try {
     await ready();
-    const s = await getDoc(ratingRef(uid));
-    MY = s.exists()
-      ? { rating: s.data().rating, games: s.data().games || 0, loaded: true }
-      : { rating: 1500, games: 0, loaded: true };
+    const snap = await getDocs(collection(db, "ratings", uid, "cats"));
+    const next = freshRatings(true);
+    snap.forEach((d) => {
+      if (CATS.includes(d.id))
+        next[d.id] = { rating: d.data().rating, games: d.data().games || 0 };
+    });
+    MYR = next;
   } catch (e) {
     console.warn("[online] could not load the rating", e?.code || e);
   }
-  return MY;
+  return MYR;
 }
 // the entry written into the game for me
-async function myEntry({ name, guest }) {
+async function myEntry({ name, guest }, tc) {
   if (!guest) await loadMyRating();
+  const r = myR(tc);
   return {
     uid,
     name,
     guest,
-    rating: guest ? null : MY.rating,
-    games: guest ? null : MY.games,
+    rating: guest ? null : r.rating,
+    games: guest ? null : r.games,
     photo: myPhoto(),
   };
 }
@@ -845,7 +856,8 @@ async function applyRating() {
       const gs = await tx.get(gameRef(id));
       const g = gs.data();
       if (!g || g.applied?.[uid] || !isRatedGame(g)) return;
-      const rs = await tx.get(ratingRef(uid));
+      const cat = catOf(g.tc);
+      const rs = await tx.get(ratingRef(uid, cat));
       const cur = rs.exists()
         ? { rating: rs.data().rating, games: rs.data().games || 0 }
         : { rating: 1500, games: 0 };
@@ -860,7 +872,7 @@ async function applyRating() {
         cur.rating + eloDelta(cur, { rating: opp.rating ?? 1500 }, score);
       next = Math.max(R_FLOOR, next);
       const delta = next - cur.rating;
-      tx.set(ratingRef(uid), {
+      tx.set(ratingRef(uid, cat), {
         rating: next,
         games: cur.games + 1,
         lastGame: id,
@@ -920,7 +932,7 @@ async function createGame({
   rated = false,
 }) {
   await ready();
-  const entry = await myEntry({ name, guest });
+  const entry = await myEntry({ name, guest }, { base, inc });
   const id = newId();
   const me = color === "r" ? (Math.random() < 0.5 ? "w" : "b") : color;
   const ms = base * 1000;
@@ -946,7 +958,7 @@ async function createGame({
 
 async function joinGame(id, { name, guest }) {
   await ready();
-  const entry = await myEntry({ name, guest });
+  if (!guest) await loadMyRating();
   await runTransaction(db, async (tx) => {
     const s = await tx.get(gameRef(id));
     if (!s.exists()) throw new Error("Game not found.");
@@ -958,7 +970,14 @@ async function joinGame(id, { name, guest }) {
     if (d.players?.[other(free)]?.uid === uid)
       throw new Error("You cannot join your own game.");
     tx.update(gameRef(id), {
-      [`players.${free}`]: entry,
+      [`players.${free}`]: {
+        uid,
+        name,
+        guest,
+        rating: guest ? null : myR(d.tc).rating,
+        games: guest ? null : myR(d.tc).games,
+        photo: myPhoto(),
+      },
       status: "active",
       startedAt: serverTimestamp(),
       lastAt: serverTimestamp(),
@@ -988,8 +1007,8 @@ async function publishSeek(id, { name, guest, base, inc, rated = false }) {
     tc: { base, inc },
     tcKey: matchKey({ base, inc }, rated),
     rated: !!rated,
-    rating: guest ? null : MY.rating,
-    games: guest ? null : MY.games,
+    rating: guest ? null : myR({ base, inc }).rating,
+    games: guest ? null : myR({ base, inc }).games,
     createdAt: serverTimestamp(),
   });
 }
@@ -1032,8 +1051,8 @@ async function quickMatch(nm) {
   list.sort(
     (a, b) =>
       (rated
-        ? Math.abs((a.rating ?? 1500) - MY.rating) -
-          Math.abs((b.rating ?? 1500) - MY.rating)
+        ? Math.abs((a.rating ?? 1500) - myR({ base, inc }).rating) -
+          Math.abs((b.rating ?? 1500) - myR({ base, inc }).rating)
         : 0) || msOf(a.createdAt) - msOf(b.createdAt),
   );
   for (const c of list) {
@@ -1251,24 +1270,35 @@ function readName(idPrefix = "ol") {
   return { name: v, guest: true };
 }
 
-// Rated / Casual switch (accounts only) + the player's own rating
+// the player's rating for the chosen speed + all four speeds
+function ratedInfo(p) {
+  const cat = catOf(p);
+  const cur = MYR[cat];
+  const left = Math.max(0, PLACEMENT - (cur.games || 0));
+  const name = tcCategory(p);
+  const sub =
+    left > 0
+      ? `Placement: ${left} more rated ${left === 1 ? "game" : "games"} until your rating is final. Early games move it a lot.`
+      : "Rated games change your rating.";
+  const all = CATS.map(
+    (c) =>
+      `<span class="ol-r4 cat-${c}${c === cat ? " on" : ""}"><small>${c === "classical" ? "Classic" : c[0].toUpperCase() + c.slice(1)}</small><b>${esc(ratingTag({ rating: MYR[c].rating, games: MYR[c].games, guest: false }))}</b></span>`,
+  ).join("");
+  return `<div class="ol-rated-head"><span>${name} rating</span><em class="ol-rt big">${esc(ratingTag({ rating: cur.rating, games: cur.games, guest: false }))}</em></div>
+    <div class="ol-r4s">${all}</div><p>${sub}</p>`;
+}
 function ratedBlock(p) {
   const guest = myName().guest;
   if (guest)
     return `<div class="ol-rated-box"><div class="ol-rated-head"><span>Casual</span><em class="ol-rt">1500?</em></div>
       <p>Guests play casual games. Sign in to play rated and get a rating.</p></div>`;
   const rated = p.rated !== false;
-  const left = Math.max(0, PLACEMENT - (MY.games || 0));
-  const sub =
-    left > 0
-      ? `Placement: ${left} more rated ${left === 1 ? "game" : "games"} until your rating is final. Early games move it a lot.`
-      : "Rated games change your rating.";
   return `<label>Game type</label>
     <div class="ol-seg ol-rated-seg">
       <button type="button" class="${rated ? "on" : ""}" data-rated="1">Rated</button>
       <button type="button" class="${rated ? "" : "on"}" data-rated="0">Casual</button>
     </div>
-    <div class="ol-rated-box"><div class="ol-rated-head"><span>Your rating</span><em class="ol-rt big">${esc(ratingTag({ rating: MY.rating, games: MY.games, guest: false }))}</em></div><p>${sub}</p></div>`;
+    <div class="ol-rated-box" id="ol-rated-info">${ratedInfo(p)}</div>`;
 }
 
 function renderLobby() {

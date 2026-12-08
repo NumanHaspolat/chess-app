@@ -123,6 +123,8 @@ function freshState() {
     hb: null, // heartbeat interval keeping my open seek alive
     switching: false, // joining another seeker's game (tie-break)
     lastOfferAt: 0,
+    applying: false, // writing my new rating
+    ratingErr: false,
   };
 }
 
@@ -149,21 +151,45 @@ const writeStr = (k, v) => {
 };
 
 // ------------------------------------------------------------------ firebase
+// A signed-in player uses the site's own Firebase login (so the rating belongs to the real account);
+// a guest gets an anonymous login on a separate app.
+let idMode = null; // identity in use
+let idWant = null; // identity that was asked for (the account login may not be ready yet)
+const realUser = () => {
+  try {
+    return currentUser() || null;
+  } catch {
+    return null;
+  }
+};
 function ensure() {
-  if (db) return;
-  const app =
-    getApps().find((a) => a.name === "online") ||
-    initializeApp(firebaseConfig, "online");
+  const want = realUser() ? "account" : "anon";
+  if (db && idWant === want) return;
+  if (db && S.id && S.phase !== "lobby") return; // never swap identity in the middle of a game
+  if (db) {
+    watchOpen(false);
+    MY = { rating: 1500, games: 0, loaded: false };
+  }
+  let app =
+    want === "account" ? getApps().find((a) => a.name === "[DEFAULT]") : null;
+  idWant = want;
+  idMode = app ? "account" : "anon";
+  if (!app)
+    app =
+      getApps().find((a) => a.name === "online") ||
+      initializeApp(firebaseConfig, "online");
   db = getFirestore(app);
   auth = getAuth(app);
+  uid = null;
+  const a = auth;
   authReady = new Promise((resolve, reject) => {
-    onAuthStateChanged(auth, (u) => {
-      if (u) {
+    onAuthStateChanged(a, (u) => {
+      if (u && a === auth) {
         uid = u.uid;
         resolve(u);
       }
     });
-    if (!auth.currentUser) signInAnonymously(auth).catch(reject);
+    if (!a.currentUser && idMode === "anon") signInAnonymously(a).catch(reject);
   });
 }
 async function ready() {
@@ -214,11 +240,15 @@ function avatarHtml(p, cls = "") {
 }
 
 function myName() {
+  const u = realUser();
+  if (!u) return { name: "", guest: true };
   let n = "";
   try {
     n = getNick() || "";
   } catch {}
-  return { name: n, guest: !n };
+  n =
+    n || cleanName(u.displayName || (u.email || "").split("@")[0]) || "Player";
+  return { name: n, guest: false };
 }
 function guestName() {
   let n = "";
@@ -373,7 +403,13 @@ function previewPlayers() {
   const me = myName();
   const nm = me.guest ? cleanName($("ol-name")?.value) || guestName() : me.name;
   return {
-    me: { name: nm, guest: me.guest, photo: myPhoto() },
+    me: {
+      name: nm,
+      guest: me.guest,
+      photo: myPhoto(),
+      rating: MY.rating,
+      games: MY.games,
+    },
     opp: {
       name: "Opponent",
       guest: false,
@@ -395,7 +431,7 @@ function decoratePreview(topEl, bottomEl, topColor, bottomColor) {
     if (!el) return;
     const wrap = document.createElement("span");
     wrap.className = "ol-who";
-    wrap.innerHTML = `${avatarHtml(p, p.ghost ? "ghost" : "")}<span class="strip-name ol-name"><b${you ? " data-you-name" : ""}>${esc(p.name)}</b><small>${you ? "You" : "Waiting for a game"}</small></span>`;
+    wrap.innerHTML = `${avatarHtml(p, p.ghost ? "ghost" : "")}<span class="strip-name ol-name"><b${you ? " data-you-name" : ""}>${esc(p.name)}</b><small>${you ? `${p.guest ? '<em class="ol-guest">guest</em> ' : ""}<em class="ol-rt">${esc(ratingTag(p))}</em>` : "Waiting for a game"}</small></span>`;
     el.prepend(wrap);
     const clock = document.createElement("span");
     clock.className = "ol-clock pre";
@@ -415,7 +451,7 @@ function decorateStrips(topEl, bottomEl, topColor, bottomColor) {
     const p = S.doc.players?.[color];
     const wrap = document.createElement("span");
     wrap.className = "ol-who";
-    wrap.innerHTML = `${avatarHtml(p)}<span class="strip-name ol-name"><b>${esc(p?.name || "Waiting…")}</b>${p?.guest ? '<small><em class="ol-guest">guest</em></small>' : ""}</span>`;
+    wrap.innerHTML = `${avatarHtml(p)}<span class="strip-name ol-name"><b>${esc(p?.name || "Waiting…")}</b><small>${p?.guest ? '<em class="ol-guest">guest</em> ' : ""}<em class="ol-rt">${esc(ratingTag(p))}</em></small></span>`;
     el.prepend(wrap);
     const clock = document.createElement("span");
     clock.className = "ol-clock";
@@ -629,6 +665,10 @@ function onSnap(snap) {
     }
     renderPanel();
     paintStatus();
+    if (phase === "over") {
+      applyRating();
+      paintRating();
+    }
   }
   if (d.status === "over") stopTimerSoon();
 }
@@ -720,27 +760,180 @@ function showResult() {
   const kings = !winner ? ["w", "b"] : [winner];
   for (const c of kings) icon.appendChild(ctx.createPieceEl(c, "k"));
   overlay.querySelector('[data-ol="rematch"]').hidden = !S.me;
+  paintRating();
   setTimeout(() => {
     if (S.phase === "over" && pageOpen) overlay.hidden = false;
   }, 700);
 }
 
+// ------------------------------------------------------------------ rating
+// Every account starts at 1500 and is "provisional" (shown as 1500?) for its first 5 rated games.
+// The swing of a game between equal players shrinks with every game played: 200, 140, 80, 50, 30, 15, then 10.
+// Against a stronger opponent the winner gets more and the loser loses less (and the other way round).
+const SWING = [200, 140, 80, 50, 30, 15, 10];
+const PLACEMENT = 5;
+const R_FLOOR = 100;
+let MY = { rating: 1500, games: 0, loaded: false };
+const ratingRef = (id) => doc(db, "ratings", id);
+function eloDelta(my, opp, score) {
+  const k = 2 * SWING[Math.min(my.games || 0, SWING.length - 1)];
+  const e = 1 / (1 + Math.pow(10, ((opp.rating ?? 1500) - my.rating) / 400));
+  return Math.round(k * (score - e));
+}
+// text next to a name: guests and players still in placement show "1500?"
+function ratingTag(p) {
+  if (!p || p.guest) return "1500?";
+  const r = p.rating ?? 1500;
+  return (p.games ?? 0) < PLACEMENT ? `${r}?` : String(r);
+}
+const gameMode = (d) =>
+  d?.rated && !d.players?.w?.guest && !d.players?.b?.guest ? "Rated" : "Casual";
+// a game counts for the rating only if it is rated, both players have accounts and both moved
+function isRatedGame(d) {
+  return !!(
+    d &&
+    d.rated === true &&
+    d.players?.w &&
+    d.players?.b &&
+    !d.players.w.guest &&
+    !d.players.b.guest &&
+    (d.moves?.length || 0) >= 2 &&
+    d.status === "over" &&
+    d.reason !== "aborted" &&
+    d.reason !== "cancelled"
+  );
+}
+async function loadMyRating(force = false) {
+  if (myName().guest) {
+    MY = { rating: 1500, games: 0, loaded: true };
+    return MY;
+  }
+  if (MY.loaded && !force) return MY;
+  try {
+    await ready();
+    const s = await getDoc(ratingRef(uid));
+    MY = s.exists()
+      ? { rating: s.data().rating, games: s.data().games || 0, loaded: true }
+      : { rating: 1500, games: 0, loaded: true };
+  } catch (e) {
+    console.warn("[online] could not load the rating", e?.code || e);
+  }
+  return MY;
+}
+// the entry written into the game for me
+async function myEntry({ name, guest }) {
+  if (!guest) await loadMyRating();
+  return {
+    uid,
+    name,
+    guest,
+    rating: guest ? null : MY.rating,
+    games: guest ? null : MY.games,
+    photo: myPhoto(),
+  };
+}
+// after a rated game: write my new rating and mark the game as applied, in one transaction
+async function applyRating() {
+  const d = S.doc;
+  if (!S.me || !isRatedGame(d) || d.applied?.[uid] || S.applying) return;
+  S.applying = true;
+  const id = S.id;
+  const me = S.me;
+  try {
+    await ready();
+    await runTransaction(db, async (tx) => {
+      const gs = await tx.get(gameRef(id));
+      const g = gs.data();
+      if (!g || g.applied?.[uid] || !isRatedGame(g)) return;
+      const rs = await tx.get(ratingRef(uid));
+      const cur = rs.exists()
+        ? { rating: rs.data().rating, games: rs.data().games || 0 }
+        : { rating: 1500, games: 0 };
+      const opp = g.players[other(me)];
+      const score =
+        g.result === "1/2-1/2"
+          ? 0.5
+          : (g.result === "1-0") === (me === "w")
+            ? 1
+            : 0;
+      let next =
+        cur.rating + eloDelta(cur, { rating: opp.rating ?? 1500 }, score);
+      next = Math.max(R_FLOOR, next);
+      const delta = next - cur.rating;
+      tx.set(ratingRef(uid), {
+        rating: next,
+        games: cur.games + 1,
+        lastGame: id,
+        name: g.players[me].name,
+        t: serverTimestamp(),
+      });
+      tx.update(gameRef(id), { [`applied.${uid}`]: { d: delta, r: next } });
+    });
+    await loadMyRating(true);
+  } catch (e) {
+    console.warn("[online] rating update failed", e?.code || e);
+    S.ratingErr = true;
+  } finally {
+    S.applying = false;
+    paintRating();
+  }
+}
+// "+37 → 1537" for the finished game (or why there is no change)
+function ratingLineText() {
+  const d = S.doc;
+  if (!d || d.status !== "over" || !S.me) return "";
+  if (d.reason === "aborted" || d.reason === "cancelled") return "";
+  const a = d.applied?.[uid];
+  if (a) return `${a.d >= 0 ? "+" : "−"}${Math.abs(a.d)} → ${a.r}`;
+  if (isRatedGame(d))
+    return S.ratingErr ? "Rating could not be saved" : "Updating rating…";
+  if (d.rated && (d.moves?.length || 0) < 2)
+    return "Too short to count for the rating";
+  if (d.rated && (d.players?.w?.guest || d.players?.b?.guest))
+    return "A guest played: no rating change";
+  return "Casual game: no rating change";
+}
+function paintRating() {
+  const t = ratingLineText();
+  const el = overlay?.querySelector(".ol-r-rating");
+  if (el) {
+    el.textContent = t;
+    el.hidden = !t;
+    el.className = `ol-r-rating${t.startsWith("+") ? " up" : t.startsWith("−") ? " down" : ""}`;
+  }
+  const pe = $("ol-rating-line");
+  if (pe) {
+    pe.textContent = t;
+    pe.hidden = !t;
+    pe.className = `ol-rating-line${t.startsWith("+") ? " up" : t.startsWith("−") ? " down" : ""}`;
+  }
+}
+
 // ------------------------------------------------------------------ actions
-async function createGame({ name, guest, base, inc, color, seek = false }) {
+async function createGame({
+  name,
+  guest,
+  base,
+  inc,
+  color,
+  seek = false,
+  rated = false,
+}) {
   await ready();
+  const entry = await myEntry({ name, guest });
   const id = newId();
   const me = color === "r" ? (Math.random() < 0.5 ? "w" : "b") : color;
   const ms = base * 1000;
   await setDoc(gameRef(id), {
     v: 2,
-    mode: "casual", // later: "rated" (players[x].rating + rating window in the seek)
-    rated: false,
+    mode: rated && !guest ? "rated" : "casual",
+    rated: !!rated && !guest,
     seek,
     status: "waiting",
     host: uid,
     createdAt: serverTimestamp(),
     tc: { base, inc },
-    players: { [me]: { uid, name, guest, rating: null, photo: myPhoto() } },
+    players: { [me]: entry },
     moves: [],
     clk: { w: ms, b: ms },
     drawOffer: null,
@@ -753,6 +946,7 @@ async function createGame({ name, guest, base, inc, color, seek = false }) {
 
 async function joinGame(id, { name, guest }) {
   await ready();
+  const entry = await myEntry({ name, guest });
   await runTransaction(db, async (tx) => {
     const s = await tx.get(gameRef(id));
     if (!s.exists()) throw new Error("Game not found.");
@@ -764,7 +958,7 @@ async function joinGame(id, { name, guest }) {
     if (d.players?.[other(free)]?.uid === uid)
       throw new Error("You cannot join your own game.");
     tx.update(gameRef(id), {
-      [`players.${free}`]: { uid, name, guest, rating: null, photo: myPhoto() },
+      [`players.${free}`]: entry,
       status: "active",
       startedAt: serverTimestamp(),
       lastAt: serverTimestamp(),
@@ -783,16 +977,19 @@ let openUnsub = null;
 const seekRef = (id) => doc(db, "seeks", id);
 const seekFresh = (s) => Date.now() - msOf(s.createdAt) < SEEK_FRESH;
 
-async function publishSeek(id, { name, guest, base, inc }) {
+const wantRated = () => !myName().guest && prefs().rated !== false;
+
+async function publishSeek(id, { name, guest, base, inc, rated = false }) {
   await setDoc(seekRef(id), {
     gameId: id,
     uid,
     name,
     guest,
     tc: { base, inc },
-    tcKey: matchKey({ base, inc }),
-    rated: false,
-    rating: null,
+    tcKey: matchKey({ base, inc }, rated),
+    rated: !!rated,
+    rating: guest ? null : MY.rating,
+    games: guest ? null : MY.games,
     createdAt: serverTimestamp(),
   });
 }
@@ -818,7 +1015,9 @@ async function quickMatch(nm) {
   const p = prefs();
   const { base, inc } = p;
   await ready();
-  const key = matchKey({ base, inc });
+  const rated = wantRated();
+  if (rated) await loadMyRating();
+  const key = matchKey({ base, inc }, rated);
   let list = [];
   try {
     const snap = await getDocs(
@@ -828,9 +1027,15 @@ async function quickMatch(nm) {
   } catch (e) {
     console.warn("[online] seek query failed", e?.code || e);
   }
-  list = list
-    .filter((x) => x.uid !== uid && seekFresh(x))
-    .sort((a, b) => msOf(a.createdAt) - msOf(b.createdAt));
+  list = list.filter((x) => x.uid !== uid && seekFresh(x));
+  // rated: closest rating first (then the longest waiting); casual: the longest waiting
+  list.sort(
+    (a, b) =>
+      (rated
+        ? Math.abs((a.rating ?? 1500) - MY.rating) -
+          Math.abs((b.rating ?? 1500) - MY.rating)
+        : 0) || msOf(a.createdAt) - msOf(b.createdAt),
+  );
   for (const c of list) {
     try {
       await joinGame(c.gameId, nm);
@@ -841,9 +1046,16 @@ async function quickMatch(nm) {
       /* taken meanwhile: try the next one */
     }
   }
-  const id = await createGame({ ...nm, base, inc, color: "r", seek: true });
+  const id = await createGame({
+    ...nm,
+    base,
+    inc,
+    color: "r",
+    seek: true,
+    rated,
+  });
   try {
-    await publishSeek(id, { ...nm, base, inc });
+    await publishSeek(id, { ...nm, base, inc, rated });
   } catch (e) {
     console.warn("[online] could not publish the seek", e?.code || e);
     toast({
@@ -877,7 +1089,7 @@ async function joinOpen(gameId) {
 // two players searching at the same moment would never meet: the one with the larger game id joins the other
 function tieBreak() {
   if (S.phase !== "waiting" || !S.doc?.seek || S.switching || !S.id) return;
-  const key = matchKey(S.doc.tc);
+  const key = matchKey(S.doc.tc, !!S.doc.rated);
   const c = OPEN.filter((x) => x.tcKey === key && x.gameId < S.id).sort(
     (a, b) => msOf(a.createdAt) - msOf(b.createdAt),
   )[0];
@@ -940,7 +1152,7 @@ function openRows() {
     .map(
       (r) =>
         `<button type="button" class="ol-row cat-${tcCategory(r.tc).toLowerCase()}" data-seek="${esc(r.gameId)}">
-          <span class="ol-row-name">${esc(r.name)}${r.guest ? ' <em class="ol-guest">guest</em>' : ""}</span>
+          <span class="ol-row-name">${esc(r.name)} <em class="ol-rt">${esc(ratingTag(r))}</em>${r.rated ? ' <em class="ol-rated">rated</em>' : ""}</span>
           <b>${esc(tcLabel(r.tc))}</b><small>${tcCategory(r.tc)}</small></button>`,
     )
     .join("");
@@ -999,6 +1211,7 @@ function prefs() {
     inc: 0,
     color: "r",
     custom: false,
+    rated: true,
     ...readJson(PREF_KEY, {}),
   };
   if (!(p.base >= 30)) p.base = 300; // old saves stored minutes
@@ -1036,6 +1249,26 @@ function readName(idPrefix = "ol") {
   const v = cleanName($(`${idPrefix}-name`)?.value) || guestName();
   writeStr(NAME_KEY, v);
   return { name: v, guest: true };
+}
+
+// Rated / Casual switch (accounts only) + the player's own rating
+function ratedBlock(p) {
+  const guest = myName().guest;
+  if (guest)
+    return `<div class="ol-rated-box"><div class="ol-rated-head"><span>Casual</span><em class="ol-rt">1500?</em></div>
+      <p>Guests play casual games. Sign in to play rated and get a rating.</p></div>`;
+  const rated = p.rated !== false;
+  const left = Math.max(0, PLACEMENT - (MY.games || 0));
+  const sub =
+    left > 0
+      ? `Placement: ${left} more rated ${left === 1 ? "game" : "games"} until your rating is final. Early games move it a lot.`
+      : "Rated games change your rating.";
+  return `<label>Game type</label>
+    <div class="ol-seg ol-rated-seg">
+      <button type="button" class="${rated ? "on" : ""}" data-rated="1">Rated</button>
+      <button type="button" class="${rated ? "" : "on"}" data-rated="0">Casual</button>
+    </div>
+    <div class="ol-rated-box"><div class="ol-rated-head"><span>Your rating</span><em class="ol-rt big">${esc(ratingTag({ rating: MY.rating, games: MY.games, guest: false }))}</em></div><p>${sub}</p></div>`;
 }
 
 function renderLobby() {
@@ -1091,7 +1324,7 @@ function renderLobby() {
     <p class="ol-lead">${mode === "quick" ? "Get paired with whoever is looking for the same time control." : "Create a game and send your friend the link or the QR code."}</p>
     ${nameField()}
     <label>Time control</label>
-    <div class="ol-sum"><strong id="ol-sum-t">${p.base / 60}+${p.inc}</strong><span id="ol-sum-c">${tcCategory(cur)}</span><em>Casual</em></div>
+    <div class="ol-sum"><strong id="ol-sum-t">${p.base / 60}+${p.inc}</strong><span id="ol-sum-c">${tcCategory(cur)}</span></div>
     <div class="ol-grid">${tiles}
       <button type="button" class="ol-tile cat-custom${custom ? " on" : ""}" data-tc="custom"><b>⚙</b><small>Custom</small></button>
     </div>
@@ -1101,6 +1334,7 @@ function renderLobby() {
       <div class="ol-slide-row"><span>Increment (seconds)</span><output id="ol-inc-v">${INC_LADDER[ii]}</output></div>
       <input id="ol-inc" type="range" min="0" max="${INC_LADDER.length - 1}" step="1" value="${ii}" aria-label="Increment in seconds" />
     </div>
+    ${ratedBlock(p)}
     ${colors}
     ${action}`;
   paintPreview();
@@ -1111,7 +1345,8 @@ function renderJoin() {
   const host = d.players?.w || d.players?.b;
   const hostColor = d.players?.w ? "w" : "b";
   panel.innerHTML = `<h2>${esc(host?.name || "A player")} invited you</h2>
-    <p class="ol-lead"><b>${esc(tcLabel(d.tc))}</b> · <span>${tcCategory(d.tc)}</span> · <span>friendly game</span><br /><span>Your colour:</span> <b>${colorName(other(hostColor))}</b></p>
+    <p class="ol-lead"><b>${esc(tcLabel(d.tc))}</b> · <span>${tcCategory(d.tc)}</span> · <span>${d.rated ? "Rated" : "Casual"}</span> <em class="ol-rt">${esc(ratingTag(host))}</em><br /><span>Your colour:</span> <b>${colorName(other(hostColor))}</b></p>
+    ${d.rated && myName().guest ? '<p class="ol-rated-box">This game is rated. As a guest you play it as a casual game. Sign in to play rated.</p>' : ""}
     ${nameField()}
     <button type="button" id="ol-join" class="bot-primary">Join game</button>
     <p id="ol-msg" class="ol-msg" role="status"></p>
@@ -1134,7 +1369,7 @@ function renderWaiting() {
       <a class="ol-btn" target="_blank" rel="noopener" href="https://t.me/share/url?url=${enc}&text=${text}">Telegram</a>
     </div>
     <div class="ol-qr">${qr}<small>Or scan with a phone</small></div>`;
-  const meta = `<p class="ol-meta"><b>${esc(tcLabel(d.tc))}</b> · <span>${tcCategory(d.tc)}</span> · <span>Casual</span></p>`;
+  const meta = `<p class="ol-meta"><b>${esc(tcLabel(d.tc))}</b> · <span>${tcCategory(d.tc)}</span> · <span>${gameMode(d)}</span></p>`;
   if (d.seek) {
     panel.innerHTML = `<h2>Searching for an opponent…</h2>
       <div class="ol-radar" aria-hidden="true"><i></i><i></i><i></i><b class="ol-pair"><u></u><u></u></b></div>
@@ -1186,7 +1421,7 @@ function renderGame(d) {
     const live = !over && d.status === "active" && turn === c;
     return `<div class="ol-pcard${live ? " turn" : ""}${label === "you" ? " me" : ""}">
       ${avatarHtml(p, "sm")}
-      <span class="ol-pname">${esc(p?.name || "…")}${p?.guest ? ' <em class="ol-guest">guest</em>' : ""}</span>
+      <span class="ol-pname">${esc(p?.name || "…")}${p?.guest ? ' <em class="ol-guest">guest</em>' : ""} <em class="ol-rt">${esc(ratingTag(p))}</em></span>
       <span class="ol-pwho">${label === "you" ? "You" : label === "opp" ? "Opponent" : colorName(c)}</span>
     </div>`;
   };
@@ -1208,8 +1443,9 @@ function renderGame(d) {
   }
   paintOffer(offerFromOpp ? opp?.name || "Opponent" : null);
   panel.innerHTML = `${head}
-    <p class="ol-chips"><span class="ol-chip2">${esc(tcLabel(d.tc))}</span><span class="ol-chip2 cat-${tcCategory(d.tc).toLowerCase()}">${tcCategory(d.tc)}</span><span class="ol-chip2">Casual</span>${S.me ? "" : '<span class="ol-chip2">Spectating</span>'}</p>
+    <p class="ol-chips"><span class="ol-chip2">${esc(tcLabel(d.tc))}</span><span class="ol-chip2 cat-${tcCategory(d.tc).toLowerCase()}">${tcCategory(d.tc)}</span><span class="ol-chip2 ${gameMode(d) === "Rated" ? "rated" : ""}">${gameMode(d)}</span>${S.me ? "" : '<span class="ol-chip2">Spectating</span>'}</p>
     <p class="ol-result">${over ? esc(resultText()) : ""}</p>
+    <p id="ol-rating-line" class="ol-rating-line" hidden></p>
     ${actions}
     ${!over ? '<p class="ol-hint">Premoves work: move while your opponent is thinking (enable in Settings).</p>' : ""}`;
 }
@@ -1237,6 +1473,9 @@ async function handleClick(e) {
       } finally {
         t.disabled = false;
       }
+    } else if (t.dataset.rated) {
+      savePrefs({ ...prefs(), rated: t.dataset.rated === "1" });
+      renderLobby();
     } else if (t.dataset.seek) {
       await joinOpen(t.dataset.seek);
     } else if (t.dataset.tc) {
@@ -1256,7 +1495,13 @@ async function handleClick(e) {
       t.disabled = true;
       say("Creating…");
       try {
-        const id = await createGame({ ...nm, base, inc, color: p.color });
+        const id = await createGame({
+          ...nm,
+          base,
+          inc,
+          color: p.color,
+          rated: wantRated(),
+        });
         history.replaceState(null, "", `#online/${id}`);
         listen(id);
       } finally {
@@ -1365,6 +1610,7 @@ async function action(a) {
         base: d.tc.base,
         inc: d.tc.inc,
         color,
+        rated: !!d.rated,
       });
       await write({ rematch: { by: S.me, id } });
       history.replaceState(null, "", `#online/${id}`);
@@ -1419,6 +1665,12 @@ async function enter() {
   ctx.clearSelection();
   panel.hidden = false;
   document.querySelector("#play")?.classList.add("online-on");
+  loadMyRating().then(() => {
+    if (pageOpen && S.phase === "lobby") {
+      ctx.update(false);
+      renderPanel();
+    }
+  });
 
   const m = /^#online\/([a-z0-9]{8})/i.exec(location.hash);
   const id = m ? m[1].toLowerCase() : S.id || readLast();
@@ -1520,7 +1772,7 @@ export function initOnline(c) {
   overlay.className = "drill-complete-overlay bot-result-overlay";
   overlay.hidden = true;
   overlay.innerHTML = `<div class="drill-complete-card bot-result-card"><div class="bot-result-icon ol-r-icon"></div>
-    <h2 class="ol-r-title"></h2><p class="ol-r-text"></p>
+    <h2 class="ol-r-title"></h2><p class="ol-r-text"></p><p class="ol-r-rating" hidden></p>
     <div class="drill-complete-buttons"><button type="button" data-ol="rematch">Rematch</button><button type="button" data-ol="analyse">Analyse</button><button type="button" data-ol="close">Close</button></div></div>`;
   wrap?.appendChild(overlay);
   overlay.addEventListener("click", (e) => {

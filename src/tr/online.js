@@ -67,6 +67,27 @@ export default {
   "You are {c}": "Sen {c} oynuyorsun",
   spectating: "izleniyor",
   Abort: "İptal et",
+  Rating: "Puan",
+  'Everyone starts at 1500. Rated games need an account; guests play casual games and see 1500?. Your first 5 rated games move the rating a lot (200, 140, 80, 50, 30 points between equal players), then it settles down. A "?" means the rating is still being placed. Beating a stronger player earns more and losing to a weaker one costs more. Games against guests, aborted games and very short games never change the rating.':
+    'Herkes 1500 ile başlar. Dereceli oyun için hesap gerekir; misafirler dostane oynar ve 1500? görür. İlk 5 dereceli oyun puanı çok oynatır (eşit rakipler arasında 200, 140, 80, 50, 30 puan), sonra puan oturur. "?" puanın henüz yerleşmediği anlamına gelir. Güçlü rakibi yenmek daha çok puan kazandırır, zayıf rakibe yenilmek daha çok kaybettirir. Misafire karşı oynanan, iptal edilen ve çok kısa oyunlar puanı asla değiştirmez.',
+  Rated: "Dereceli",
+  rated: "dereceli",
+  "Game type": "Oyun türü",
+  "Your rating": "Puanın",
+  "Guests play casual games. Sign in to play rated and get a rating.":
+    "Misafirler dostane oynar. Dereceli oynamak ve puan almak için giriş yap.",
+  "Rated games change your rating.": "Dereceli oyunlar puanını değiştirir.",
+  "Placement: {n} more rated game until your rating is final. Early games move it a lot.":
+    "Yerleştirme: puanın kesinleşmesine {n} dereceli oyun kaldı. İlk oyunlar puanı çok oynatır.",
+  "Placement: {n} more rated games until your rating is final. Early games move it a lot.":
+    "Yerleştirme: puanın kesinleşmesine {n} dereceli oyun kaldı. İlk oyunlar puanı çok oynatır.",
+  "This game is rated. As a guest you play it as a casual game. Sign in to play rated.":
+    "Bu oyun dereceli. Misafir olarak dostane oynarsın. Dereceli oynamak için giriş yap.",
+  "Updating rating…": "Puan güncelleniyor…",
+  "Rating could not be saved": "Puan kaydedilemedi",
+  "Too short to count for the rating": "Puana sayılmayacak kadar kısa",
+  "A guest played: no rating change": "Misafir oynadı: puan değişmedi",
+  "Casual game: no rating change": "Dostane oyun: puan değişmedi",
   "Quick match": "Hızlı eşleşme",
   "Waiting for a game": "Oyun bekleniyor",
   "Others cannot see your search": "Başkaları aramanı göremiyor",

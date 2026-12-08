@@ -9485,7 +9485,7 @@ button.nav-group-btn:hover,
   background: color-mix(in srgb, #000 38%, var(--control));
   border: 1px solid var(--panel-border);
   color: color-mix(in srgb, var(--text) 78%, transparent);
-  font-size: 1.3rem;
+  font-size: 1.1rem;
   line-height: 1;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
@@ -9522,8 +9522,8 @@ button.nav-group-btn:hover,
     height: 34px;
   }
   .strip .ol-clock {
-    min-width: 82px;
-    font-size: 1.15rem;
+    min-width: 76px;
+    font-size: 1rem;
     padding: 6px 10px;
   }
 }
@@ -9533,18 +9533,18 @@ button.nav-group-btn:hover,
   }
 }
 
-/* player strips: some air between the clock and the board */
 #play.online-on .strip {
   display: flex;
   align-items: center;
   gap: 10px;
   min-height: 56px;
-  margin: 6px 0;
-  padding: 8px 10px;
+  width: var(--size, 100%);
+  max-width: 100%;
+  margin: 6px auto;
+  padding: 0;
   box-sizing: border-box;
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--control) 55%, transparent);
-  border: 1px solid var(--panel-border);
+  background: none;
+  border: 0;
 }
 
 /* draw offer: small notice on the board */
@@ -9978,7 +9978,7 @@ button.nav-group-btn:hover,
   .strip .ol-clock {
     text-box: trim-both cap alphabetic;
     padding: 12px 12px;
-    padding-right: 11px;
+    padding-right: 10px; /* the pixel font leaves extra room on the right of the last digit */
   }
 }
 @media (max-width: 480px) {
@@ -9992,17 +9992,87 @@ button.nav-group-btn:hover,
   }
 }
 
-/* player cards: exactly as wide as the board, smaller clock text */
-#play.online-on .strip {
-  width: var(--size, 100%);
-  max-width: 100%;
-  margin: 6px auto;
+/* ===== ratings ===== */
+.ol-rt {
+  font-style: normal;
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  letter-spacing: 0.03em;
+  color: var(--accent-strong);
+  border: 1px solid color-mix(in srgb, var(--accent-strong) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  vertical-align: middle;
+  font-variant-numeric: tabular-nums;
 }
-.strip .ol-clock {
-  font-size: 1.1rem;
+.ol-rt.big {
+  font-size: 1rem;
+  padding: 3px 12px;
 }
-@media (max-width: 480px) {
-  .strip .ol-clock {
-    font-size: 1rem;
-  }
+.ol-rated {
+  font-style: normal;
+  margin-left: 4px;
+  font-size: 0.64rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #f2c14e;
+}
+.ol-chip2.rated {
+  color: #f2c14e;
+  border-color: color-mix(in srgb, #f2c14e 55%, transparent);
+}
+.ol-rated-box {
+  margin: 10px 0 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--panel-border);
+  background: color-mix(in srgb, var(--control) 60%, transparent);
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+.ol-rated-box p {
+  margin: 6px 0 0;
+}
+p.ol-rated-box {
+  margin: 10px 0 4px;
+}
+.ol-rated-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--text);
+  font-weight: 600;
+}
+.ol-rated-seg {
+  grid-template-columns: 1fr 1fr;
+  display: grid;
+}
+.ol-rated-seg button {
+  justify-content: center;
+}
+.ol-rating-line,
+.ol-r-rating {
+  margin: 6px 0 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+.ol-rating-line.up,
+.ol-r-rating.up {
+  color: #7fe09a;
+}
+.ol-rating-line.down,
+.ol-r-rating.down {
+  color: #ff8a80;
+}
+.ol-rating-line[hidden],
+.ol-r-rating[hidden] {
+  display: none;
+}
+.strip .ol-name small .ol-rt {
+  font-size: 0.68rem;
 }

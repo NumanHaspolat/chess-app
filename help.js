@@ -105,6 +105,10 @@ const TOPICS = [
         "Pick a time control and press Find opponent. You are paired with the next player who wants the same time, or you can tap a game in the Open games list to join it right away.",
       ],
       [
+        "Rating",
+        'Everyone starts at 1500. Rated games need an account; guests play casual games and see 1500?. Your first 5 rated games move the rating a lot (200, 140, 80, 50, 30 points between equal players), then it settles down. A "?" means the rating is still being placed. Beating a stronger player earns more and losing to a weaker one costs more. Games against guests, aborted games and very short games never change the rating.',
+      ],
+      [
         "Create a game",
         "Pick a time control (for example 5+3 = 5 minutes plus 3 seconds per move) and your colour, then press Create game. No account is needed: guests just type a name.",
       ],

@@ -10824,3 +10824,16 @@ em.l {
 .lb-sp.cat-rapid {
   --c: #2fb85a;
 }
+
+/* Player strip: the rating is plain themed text (no pill, no border) and a little bigger */
+.strip .ol-name small .ol-rt {
+  padding: 0;
+  border: 0;
+  background: none;
+  border-radius: 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.1;
+  color: var(--accent-strong);
+}

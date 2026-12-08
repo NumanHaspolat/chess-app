@@ -116,6 +116,7 @@ function freshState() {
     turnStartAt: 0, // performance.now() when the side to move started thinking
     premoves: [],
     unsub: null,
+    rmUnsub: null, // watching the rematch game I created until the opponent joins it
     claimTimer: null,
     shownResult: false,
     pending: null, // join info loaded from a link
@@ -667,6 +668,32 @@ function onSnap(snap) {
     if (phase === "over") {
       applyRating();
       paintRating();
+      paintRematch();
+      // the opponent asks for a rematch: bring the pop-up back, so nobody has to scroll
+      if (
+        S.me &&
+        d.rematch &&
+        d.rematch.by !== S.me &&
+        !prev?.rematch &&
+        overlay
+      )
+        overlay.hidden = false;
+    }
+    // phones and tablets stack the page: take the player to the join card, then to the board
+    if (phaseChanged && matchMedia("(max-width: 1050px)").matches) {
+      if (phase === "join")
+        setTimeout(
+          () => panel.scrollIntoView({ behavior: "smooth", block: "start" }),
+          250,
+        );
+      else if (phase === "playing" && S.me)
+        setTimeout(() => {
+          const el = document.querySelector("#play .board-wrap");
+          if (el) {
+            el.style.scrollMarginTop = "64px";
+            el.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
+        }, 250);
     }
   }
   if (d.status === "over") stopTimerSoon();
@@ -759,6 +786,7 @@ function showResult() {
   const kings = !winner ? ["w", "b"] : [winner];
   for (const c of kings) icon.appendChild(ctx.createPieceEl(c, "k"));
   overlay.querySelector('[data-ol="rematch"]').hidden = !S.me;
+  paintRematch();
   paintRating();
   setTimeout(() => {
     if (S.phase === "over" && pageOpen) overlay.hidden = false;
@@ -1210,6 +1238,7 @@ function listen(id) {
 
 function resetToLobby() {
   S.unsub?.();
+  S.rmUnsub?.();
   if (S.doc?.seek && S.doc.status === "waiting" && S.doc.host === uid)
     dropSeek(S.id);
   stopBeat();
@@ -1450,6 +1479,60 @@ function paintOffer(name) {
   pop.innerHTML = `<span><b>${esc(name)}</b> <span>offers a draw</span></span><button type="button" data-ol="accept" aria-label="Accept">✓</button><button type="button" data-ol="decline" aria-label="Decline">✕</button>`;
 }
 
+// One source for the rematch button, so the result pop-up and the side panel always say the same.
+function rematchUi(d) {
+  if (!S.me || !d) return null;
+  const opp = d.players?.[other(S.me)]?.name || "Opponent";
+  if (d.rematch && d.rematch.by !== S.me)
+    return {
+      text: "Accept rematch",
+      pulse: true,
+      off: false,
+      note: `${opp} wants a rematch`,
+    };
+  if (d.rematch)
+    return {
+      text: "Rematch 1/2",
+      pulse: false,
+      off: true,
+      note: `Waiting for ${opp}…`,
+    };
+  return { text: "Rematch", pulse: false, off: false, note: "" };
+}
+function paintRematch() {
+  if (!overlay || !S.doc || S.phase !== "over") return;
+  const u = rematchUi(S.doc);
+  const b = overlay.querySelector('[data-ol="rematch"]');
+  if (b && u) {
+    b.textContent = u.text;
+    b.disabled = u.off;
+    b.classList.toggle("ol-pulse", u.pulse);
+  }
+  const n = overlay.querySelector(".ol-r-rm");
+  if (n) {
+    n.textContent = u?.note || "";
+    n.hidden = !u?.note;
+  }
+}
+// I offered a rematch: stay on the result until the opponent joins the new game, then follow
+function watchRematch(id) {
+  S.rmUnsub?.();
+  S.rmUnsub = onSnapshot(
+    gameRef(id),
+    (snap) => {
+      const g = snap.data();
+      if (!g || g.status === "waiting") return;
+      S.rmUnsub?.();
+      S.rmUnsub = null;
+      if (g.status !== "active") return;
+      history.replaceState(null, "", `#online/${id}`);
+      resetBoardForNew();
+      listen(id);
+    },
+    () => {},
+  );
+}
+
 function renderGame(d) {
   const over = S.phase === "over";
   const opp = S.me ? d.players?.[other(S.me)] : null;
@@ -1476,9 +1559,9 @@ function renderGame(d) {
       <button type="button" data-ol="resign">Resign</button></div>`;
   }
   if (over) {
-    const rematch = d.rematch && d.rematch.by !== S.me;
+    const ru = rematchUi(d);
     actions = `<div class="learn-controls ol-actions">
-      ${S.me ? `<button type="button" data-ol="rematch" class="${rematch ? "ol-pulse" : ""}">${rematch ? "Accept rematch" : d.rematch ? "Rematch offered…" : "Rematch"}</button>` : ""}
+      ${ru ? `<button type="button" data-ol="rematch" class="${ru.pulse ? "ol-pulse" : ""}" ${ru.off ? "disabled" : ""}>${ru.text}</button>` : ""}
       <button type="button" data-ol="analyse">Analyse</button>
       <button type="button" data-ol="new">New game</button></div>`;
   }
@@ -1634,8 +1717,8 @@ async function action(a) {
   } else if (a === "analyse") {
     analyse();
   } else if (a === "rematch") {
-    overlay.hidden = true;
     if (d.rematch && d.rematch.by !== S.me) {
+      overlay.hidden = true;
       const id = d.rematch.id;
       const nm = { name: d.players[S.me].name, guest: !!d.players[S.me].guest };
       await joinGame(id, nm);
@@ -1654,9 +1737,7 @@ async function action(a) {
         rated: !!d.rated,
       });
       await write({ rematch: { by: S.me, id } });
-      history.replaceState(null, "", `#online/${id}`);
-      resetBoardForNew();
-      listen(id);
+      watchRematch(id); // stay here showing "Rematch 1/2" until the opponent accepts
     }
   }
 }
@@ -1664,6 +1745,7 @@ function resetBoardForNew() {
   stopBeat();
   clearTimeout(S.claimTimer);
   S.unsub?.();
+  S.rmUnsub?.();
   S = freshState();
   if (overlay) overlay.hidden = true;
 }
@@ -1719,7 +1801,6 @@ async function enter() {
     // coming back to a game that is still open
     rebuildBoard();
     if (S.phase === "playing") startTimer();
-    if (S.phase === "over" && S.shownResult) showResult();
   } else if (id) {
     try {
       await ready();
@@ -1727,9 +1808,18 @@ async function enter() {
       if (snap.exists()) {
         const d = snap.data();
         const mine = d.players?.w?.uid === uid || d.players?.b?.uid === uid;
-        if (mine || d.status !== "over" || m) {
-          if (m) history.replaceState(null, "", `#online/${id}`);
+        if (m) {
+          // an invite link: open it. A finished game is shown without the result pop-up.
+          history.replaceState(null, "", `#online/${id}`);
           listen(id);
+          if (d.status === "over") S.shownResult = true;
+        } else if (mine && d.status !== "over") {
+          listen(id); // my game is still running: pick it up again
+        } else {
+          // the last game is finished: nothing to show, start from the lobby
+          try {
+            localStorage.removeItem(LAST_KEY);
+          } catch {}
         }
       }
     } catch (e) {
@@ -1759,6 +1849,7 @@ function leave() {
     write({ status: "over", result: "*", reason: "cancelled" });
     resetToLobby();
   }
+  if (S.phase === "over") resetToLobby(); // a finished game is not kept for later
   if (overlay) overlay.hidden = true;
   panel.hidden = true;
   document.querySelector("#play")?.classList.remove("online-on");
@@ -1813,7 +1904,7 @@ export function initOnline(c) {
   overlay.className = "drill-complete-overlay bot-result-overlay";
   overlay.hidden = true;
   overlay.innerHTML = `<div class="drill-complete-card bot-result-card"><div class="bot-result-icon ol-r-icon"></div>
-    <h2 class="ol-r-title"></h2><p class="ol-r-text"></p><p class="ol-r-rating" hidden></p>
+    <h2 class="ol-r-title"></h2><p class="ol-r-text"></p><p class="ol-r-rating" hidden></p><p class="ol-r-rm ol-rating-line" hidden></p>
     <div class="drill-complete-buttons"><button type="button" data-ol="rematch">Rematch</button><button type="button" data-ol="analyse">Analyse</button><button type="button" data-ol="close">Close</button></div></div>`;
   wrap?.appendChild(overlay);
   overlay.addEventListener("click", (e) => {

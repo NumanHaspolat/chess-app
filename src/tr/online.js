@@ -204,4 +204,7 @@ export default {
     "Hızlı eşleşme, dereceli oyunlar ve arkadaş bağlantıları. Bullet, Blitz, Rapid ve Klasik.",
   "That is the top 100. Keep playing to climb!":
     "Bu ilk 100. Yükselmek için oynamaya devam et!",
+  "Rematch 1/2": "Rövanş 1/2",
+  "{n} wants a rematch": "{n} rövanş istiyor",
+  "Waiting for {n}…": "{n} bekleniyor…",
 };

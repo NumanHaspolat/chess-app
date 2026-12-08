@@ -782,6 +782,8 @@ let MYR = freshRatings(false);
 const catOf = (tc) => tcCategory(tc).toLowerCase();
 const myR = (tc) => MYR[catOf(tc)];
 const ratingRef = (id, cat) => doc(db, "ratings", id, "cats", cat);
+// public board entry (only players with a settled rating): ratingBoard/{speed}/players/{uid}
+const boardRef = (id, cat) => doc(db, "ratingBoard", cat, "players", id);
 function eloDelta(my, opp, score) {
   const k = 2 * SWING[Math.min(my.games || 0, SWING.length - 1)];
   const e = 1 / (1 + Math.pow(10, ((opp.rating ?? 1500) - my.rating) / 400));
@@ -872,13 +874,22 @@ async function applyRating() {
         cur.rating + eloDelta(cur, { rating: opp.rating ?? 1500 }, score);
       next = Math.max(R_FLOOR, next);
       const delta = next - cur.rating;
+      const nm = g.players[me].name;
       tx.set(ratingRef(uid, cat), {
         rating: next,
         games: cur.games + 1,
         lastGame: id,
-        name: g.players[me].name,
+        name: nm,
         t: serverTimestamp(),
       });
+      if (cur.games + 1 >= PLACEMENT)
+        tx.set(boardRef(uid, cat), {
+          name: nm,
+          photo: myPhoto(),
+          rating: next,
+          games: cur.games + 1,
+          t: serverTimestamp(),
+        });
       tx.update(gameRef(id), { [`applied.${uid}`]: { d: delta, r: next } });
     });
     await loadMyRating(true);

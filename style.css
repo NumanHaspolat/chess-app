@@ -10149,3 +10149,167 @@ p.ol-rated-box {
 .ol-r4 b {
   color: color-mix(in srgb, var(--c) 35%, var(--text));
 }
+
+/* ---------- Home: "Play online" card + leaderboard switch ---------- */
+.home-cards .home-card-online {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  gap: 18px;
+  padding: 20px 22px;
+  text-align: left;
+  border: 2px solid var(--accent);
+  background:
+    radial-gradient(
+      120% 160% at 0% 0%,
+      color-mix(in srgb, var(--accent) 22%, transparent),
+      transparent 60%
+    ),
+    var(--panel);
+  box-shadow: 0 0 22px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.home-cards .home-card-online:hover {
+  background:
+    radial-gradient(
+      120% 160% at 0% 0%,
+      color-mix(in srgb, var(--accent) 30%, transparent),
+      transparent 60%
+    ),
+    var(--panel);
+}
+.hco-pieces {
+  display: flex;
+  flex: 0 0 auto;
+  margin: 0;
+}
+.hco-pieces img {
+  width: 56px;
+  height: 56px;
+  margin: 0 -6px 0 0;
+  image-rendering: pixelated;
+}
+.hco-pieces img:last-child {
+  margin: 0;
+  transform: translateY(4px);
+}
+.hco-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+.hco-text strong {
+  font-size: 1.35rem;
+}
+.hco-go {
+  flex: 0 0 auto;
+  font-style: normal;
+  padding: 10px 18px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #06222b;
+  border: 2px solid var(--accent-strong);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35);
+}
+.home-card-online:active .hco-go {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+}
+@media (max-width: 560px) {
+  .home-cards .home-card-online {
+    flex-wrap: wrap;
+    padding: 16px;
+    gap: 12px;
+  }
+  .hco-text {
+    flex-basis: calc(100% - 100px);
+  }
+  .hco-go {
+    width: 100%;
+    text-align: center;
+  }
+}
+/* entrance delays now that there are 7 cards / 6 hero buttons */
+.home:not([hidden]) .home-card:nth-child(7) {
+  animation-delay: 1.92s;
+}
+.home:not([hidden]) .home-actions button:nth-child(6) {
+  animation-delay: 0.98s;
+}
+
+/* leaderboard: Online | Puzzle switch and the four speeds */
+.lb-switch {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.lb-tabs {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  background: var(--control);
+}
+.lb-tab {
+  padding: 5px 14px;
+  font-size: 0.82rem;
+  border-radius: 7px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-family: inherit;
+}
+.lb-tab:hover {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--text);
+}
+.lb-tab.on {
+  background: var(--accent);
+  color: #06222b;
+}
+.lb-speeds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lb-sp {
+  --c: var(--text-muted);
+  padding: 4px 11px;
+  font-size: 0.74rem;
+  border-radius: 999px;
+  cursor: pointer;
+  font-family: inherit;
+  color: var(--c);
+  background: color-mix(in srgb, var(--c) 10%, var(--control));
+  border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
+}
+.lb-sp.cat-bullet {
+  --c: #ff6b3d;
+}
+.lb-sp.cat-blitz {
+  --c: #ffc928;
+}
+.lb-sp.cat-rapid {
+  --c: #3ddc6b;
+}
+.lb-sp.cat-classical {
+  --c: #3da5ff;
+}
+.lb-sp:hover {
+  background: color-mix(in srgb, var(--c) 20%, var(--control));
+}
+.lb-sp.on {
+  background: color-mix(in srgb, var(--c) 30%, var(--control));
+  box-shadow:
+    0 0 0 1px var(--c) inset,
+    0 0 10px color-mix(in srgb, var(--c) 35%, transparent);
+  font-weight: 700;
+}
+.lb-dialog .lb-switch {
+  margin: 8px 0 12px;
+}

@@ -41,6 +41,7 @@
       content="https://YOUR-DOMAIN/assets/og-image.png"
     />
     <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="online.css" />
     <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
     <link
@@ -95,9 +96,9 @@
             Play
           </button>
           <div class="nav-drop">
-            <a href="#play" class="nav-link active">Explorer</a>
-            <a href="#bot" class="nav-link">Vs Computer</a>
             <a href="#online" class="nav-link">Online</a>
+            <a href="#bot" class="nav-link">Vs Computer</a>
+            <a href="#play" class="nav-link active">Explorer</a>
           </div>
         </div>
         <a href="#analyse" class="nav-link">Analyse</a>
@@ -176,7 +177,10 @@
             automatic. All in one place.
           </p>
           <div class="home-actions">
-            <button type="button" class="home-primary" data-go="repertoire">
+            <button type="button" class="home-primary" data-go="online">
+              Play online
+            </button>
+            <button type="button" data-go="repertoire">
               Build a repertoire
             </button>
             <button type="button" data-go="puzzles">Solve a puzzle</button>
@@ -217,6 +221,24 @@
       <div id="home-extra" class="home-extra"></div>
 
       <div class="home-cards">
+        <button
+          type="button"
+          class="home-card home-card-online"
+          data-go="online"
+        >
+          <span class="hco-pieces" aria-hidden="true">
+            <img src="./assets/pieces/wQ.png" alt="" />
+            <img src="./assets/pieces/bQ.png" alt="" />
+          </span>
+          <span class="hco-text">
+            <strong>Play online</strong>
+            <span
+              >Quick match, rated games and friend links. Bullet, Blitz, Rapid
+              and Classic.</span
+            >
+          </span>
+          <em class="hco-go">Play now</em>
+        </button>
         <button type="button" class="home-card" data-go="bot">
           <img src="./assets/pieces/wP.png" alt="" />
           <strong>Vs Computer</strong>

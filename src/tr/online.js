@@ -188,4 +188,20 @@ export default {
   "After the game": "Oyundan sonra",
   "Press Analyse to review the game with Stockfish, or Rematch to play again with the colours swapped.":
     "Oyunu Stockfish ile incelemek için Analiz'e, renkler değişmiş şekilde tekrar oynamak için Rövanş'a bas.",
+  "Online leaderboard": "Online sıralama",
+  "Players with 5+ rated games": "5+ dereceli oyunu olan oyuncular",
+  "Players with 5+ rated games · {n}": "5+ dereceli oyunu olan oyuncular · {n}",
+  "No one is on this board yet. Play 5 rated games to be the first!":
+    "Bu sıralamada henüz kimse yok. İlk olmak için 5 dereceli oyun oyna!",
+  "Sign in to get an online rating and a place on this board.":
+    "Online puan almak ve bu sıralamada yer almak için giriş yap.",
+  "1 more rated game to get a rank":
+    "Sıralamaya girmek için 1 dereceli oyun daha",
+  "{n} more rated games to get a rank":
+    "Sıralamaya girmek için {n} dereceli oyun daha",
+  "Play now": "Hemen oyna",
+  "Quick match, rated games and friend links. Bullet, Blitz, Rapid and Classic.":
+    "Hızlı eşleşme, dereceli oyunlar ve arkadaş bağlantıları. Bullet, Blitz, Rapid ve Klasik.",
+  "That is the top 100. Keep playing to climb!":
+    "Bu ilk 100. Yükselmek için oynamaya devam et!",
 };

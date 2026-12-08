@@ -1,3 +1,8 @@
+// Leaderboard card: "Online" (rating per speed, default) and "Puzzle" (puzzle rating) in one card.
+//
+// Online data (public read; written by online.js after a rated game, see firestore.rules):
+//   ratingBoard/{bullet|blitz|rapid|classical}/players/{uid}   { name, photo, rating, games, t }   (only 5+ games)
+//
 // Puzzle leaderboard (Firebase Auth + Firestore). Ranked by puzzle rating.
 //
 // Data (public read, owner write; see firestore.rules):
@@ -22,6 +27,7 @@ import {
   collection,
   doc,
   getDoc,
+  setDoc,
   getDocs,
   query,
   orderBy,
@@ -59,8 +65,28 @@ let db = null,
 let getRating = () => 1500,
   getSolved = () => 0;
 let cloudState = "";
-let cache = { t: 0, rows: null, full: false };
-let rankCache = { t: 0, rating: null, rank: null };
+let caches = {}; // list cache per board
+let rankCache = {}; // rank cache per board + rating
+let onMineCache = {}; // my rating per speed
+const SPEEDS = [
+  ["bullet", "Bullet"],
+  ["blitz", "Blitz"],
+  ["rapid", "Rapid"],
+  ["classical", "Classic"],
+];
+const PLACEMENT = 5; // rated games before a rating shows on the board
+let view = { tab: "online", speed: "blitz" }; // the online board is the default
+const speedLabel = (id) => SPEEDS.find((x) => x[0] === id)?.[1] || id;
+const isOnline = () => view.tab === "online";
+// a board = which list to read (the current tab, or an explicit one)
+const board = (tab = view.tab, speed = view.speed) =>
+  tab === "online"
+    ? {
+        key: `on-${speed}`,
+        col: () => collection(db, "ratingBoard", speed, "players"),
+      }
+    : { key: "puzzle", col: () => collection(db, "leaderboard") };
+const PUZZLE = board("puzzle");
 
 const esc = (s) =>
   String(s ?? "").replace(
@@ -81,37 +107,96 @@ function ensure() {
 }
 
 // ------------------------------------------------------------ data
-async function fetchTop(n) {
+async function fetchTop(n, b = board()) {
+  const key = b.key;
+  const cache = caches[key];
   if (
-    cache.rows &&
+    cache?.rows &&
     Date.now() - cache.t < TTL &&
     (cache.rows.length >= n || cache.full)
   )
     return cache.rows;
   const snap = await getDocs(
-    query(collection(db, "leaderboard"), orderBy("rating", "desc"), limit(n)),
+    query(b.col(), orderBy("rating", "desc"), limit(n)),
   );
-  cache = {
+  caches[key] = {
     t: Date.now(),
     rows: snap.docs.map((d) => ({ uid: d.id, ...d.data() })),
     full: snap.size < n,
   };
-  return cache.rows;
+  return caches[key].rows;
 }
 
-async function fetchRank(rating) {
-  if (rankCache.rating === rating && Date.now() - rankCache.t < TTL)
-    return rankCache.rank;
+async function fetchRank(rating, b = board()) {
+  const key = `${b.key}:${rating}`;
+  const hit = rankCache[key];
+  if (hit && Date.now() - hit.t < TTL) return hit.rank;
   const c = await getCountFromServer(
-    query(collection(db, "leaderboard"), where("rating", ">", rating)),
+    query(b.col(), where("rating", ">", rating)),
   );
-  rankCache = { t: Date.now(), rating, rank: c.data().count + 1 };
-  return rankCache.rank;
+  rankCache[key] = { t: Date.now(), rank: c.data().count + 1 };
+  return rankCache[key].rank;
 }
 
 function invalidate() {
-  cache = { t: 0, rows: null, full: false };
-  rankCache = { t: 0, rating: null, rank: null };
+  caches = {};
+  rankCache = {};
+}
+function invalidateOnline() {
+  for (const k of Object.keys(caches))
+    if (k.startsWith("on-")) delete caches[k];
+  for (const k of Object.keys(rankCache))
+    if (k.startsWith("on-")) delete rankCache[k];
+  onMineCache = {};
+}
+
+// My online rating for one speed (ratings/{uid}/cats/{speed}). If I have a settled rating but no board entry yet
+// (games played before the board existed), the entry is created here; the rules only accept a copy of my own rating.
+async function loadOnMine(speed) {
+  if (!me) return null;
+  const hit = onMineCache[speed];
+  if (hit && Date.now() - hit.t < TTL) return hit.v;
+  let v = null;
+  try {
+    const s = await getDoc(doc(db, "ratings", me.uid, "cats", speed));
+    if (s.exists()) {
+      const d = s.data();
+      v = {
+        rating: d.rating,
+        games: d.games || 0,
+        name: d.name || getNick() || "",
+        photo: me.photoURL || "",
+      };
+      if (v.games >= PLACEMENT) {
+        const bref = doc(db, "ratingBoard", speed, "players", me.uid);
+        const b = await getDoc(bref);
+        if (
+          !b.exists() ||
+          b.data().rating !== v.rating ||
+          b.data().games !== v.games
+        ) {
+          const ph =
+            /^https:\/\//.test(v.photo) && v.photo.length <= 400 ? v.photo : "";
+          try {
+            await setDoc(bref, {
+              name: String(v.name).slice(0, 24),
+              photo: ph,
+              rating: v.rating,
+              games: v.games,
+              t: serverTimestamp(),
+            });
+            delete caches[`on-${speed}`];
+          } catch (e) {
+            console.warn("[leaderboard] board sync failed", e?.code || e);
+          }
+        }
+      }
+    }
+  } catch (e) {
+    console.warn("[leaderboard] could not load my online rating", e?.code || e);
+  }
+  onMineCache[speed] = { t: Date.now(), v };
+  return v;
 }
 
 async function loadMine() {
@@ -319,7 +404,10 @@ X.XXXXXX.X
 ..XXXXXX..`,
   "lb-trophy-svg",
 );
-const metaText = (r) => `${Number(r.solved) || 0} solved`;
+const metaText = (r) =>
+  r.games != null
+    ? `${Number(r.games) || 0} games`
+    : `${Number(r.solved) || 0} solved`;
 const pct = (v, max) => Math.max(6, Math.min(100, (v / (max || v || 1)) * 100));
 
 function rowHtml(r, i, isMe, max) {
@@ -367,15 +455,62 @@ function countUp(root) {
 }
 
 // One friendly line that tells the player what to do next.
-function hintFor(rows, idx) {
-  if (!mine) return "";
+function hintFor(rows, idx, my = mine) {
+  if (!my) return "";
   if (idx === 0) return "You are in the lead. Defend your spot!";
   if (idx > 0 && rows) {
     const above = rows[idx - 1];
-    const n = Math.max(1, above.rating - mine.rating + 1);
+    const n = Math.max(1, above.rating - my.rating + 1);
     return `${n} point${n === 1 ? "" : "s"} to pass ${esc(above.name)}`;
   }
-  return "Solve puzzles to climb the board.";
+  return isOnline() ? "" : "Solve puzzles to climb the board.";
+}
+
+// ---- the switch: Online | Puzzle, and the four speeds under it
+function switchHtml() {
+  const tab = (id, label) =>
+    `<button type="button" role="tab" aria-selected="${view.tab === id}" class="lb-tab${view.tab === id ? " on" : ""}" data-lb="tab" data-v="${id}">${label}</button>`;
+  const speeds = isOnline()
+    ? `<div class="lb-speeds">${SPEEDS.map(([id, l]) => `<button type="button" class="lb-sp cat-${id}${id === view.speed ? " on" : ""}" data-lb="speed" data-v="${id}">${l}</button>`).join("")}</div>`
+    : "";
+  return `<div class="lb-switch"><div class="lb-tabs" role="tablist">${tab("online", "Online")}${tab("puzzle", "Puzzle")}</div>${speeds}</div>`;
+}
+const titleText = () =>
+  isOnline() ? "Online leaderboard" : "Puzzle leaderboard";
+const tagText = () =>
+  isOnline() ? "Players with 5+ rated games" : "Ranked by puzzle rating";
+const emptyText = () =>
+  isOnline()
+    ? "No one is on this board yet. Play 5 rated games to be the first!"
+    : "No one is on the board yet. Solve a puzzle to be the first!";
+
+// The player's own line on the online board: a rank, or how many rated games are still needed.
+async function onlineMeHtml(rows, b) {
+  if (!me)
+    return `<div class="lb-cta"><span>Sign in to get an online rating and a place on this board.</span><button type="button" class="lb-btn" data-lb="signin">Sign in</button></div>`;
+  const speed = b.key.slice(3);
+  const m = await loadOnMine(speed);
+  const played = m?.games || 0;
+  if (!m || played < PLACEMENT) {
+    const left = PLACEMENT - played;
+    return `<div class="lb-cta"><span>${left === 1 ? "1 more rated game to get a rank" : `${left} more rated games to get a rank`}</span><button type="button" class="lb-btn" data-lb="play">Play</button></div>`;
+  }
+  const idx = rows ? rows.findIndex((r) => r.uid === me.uid) : -1;
+  let rank = idx >= 0 ? idx + 1 : "–";
+  if (idx < 0) {
+    try {
+      rank = await fetchRank(m.rating, b);
+    } catch {}
+  }
+  const last = rows?.length ? rows[rows.length - 1].rating : m.rating;
+  const progress =
+    idx === 0
+      ? 100
+      : idx > 0
+        ? Math.min(100, (m.rating / rows[idx - 1].rating) * 100)
+        : Math.min(100, (m.rating / (last || 1)) * 100);
+  return `<div class="lb-me" style="--w:${progress.toFixed(1)}%"><span class="lb-myrank">#${rank}</span>${avatar(m)}
+    <span class="lb-who"><span class="lb-name">${esc(m.name)} <em>you</em></span><span class="lb-meta">${esc(hintFor(rows, idx, m) || metaText(m))}</span></span><strong class="lb-score">${m.rating}</strong><i class="lb-prog"></i></div>`;
 }
 
 // The player's own card: rank, name, rating and the next goal.
@@ -388,7 +523,7 @@ async function myRankHtml(rows) {
   let rank = idx >= 0 ? idx + 1 : "–";
   if (idx < 0) {
     try {
-      rank = await fetchRank(mine.rating);
+      rank = await fetchRank(mine.rating, PUZZLE);
     } catch {}
   }
   const progress =
@@ -414,32 +549,55 @@ function openSignIn() {
 
 // ------------------------------------------------------------ home card
 let homeAnimated = false;
+let homeSeq = 0;
 async function renderHomeCard() {
   const host = document.getElementById("home-lb");
   if (!host) return;
+  const seq = ++homeSeq;
+  const b = board();
+  const online = isOnline();
   try {
     ensure();
-    const rows = (await fetchTop(HOME_N)).slice(0, HOME_N);
-    const inTop = me && rows.some((r) => r.uid === me.uid);
+    if (online && me) await loadOnMine(b.key.slice(3)); // may add my own entry first
+    const rows = (await fetchTop(HOME_N, b)).slice(0, HOME_N);
     const idx = me ? rows.findIndex((r) => r.uid === me.uid) : -1;
-    if (idx >= 0) noteRank(idx + 1);
-    const hint = inTop ? hintFor(rows, idx) : "";
+    const inTop = idx >= 0;
+    if (!online && inTop) noteRank(idx + 1);
     const max = rows[0]?.rating || 1;
-    host.innerHTML = `<div class="lb-card-head"><span class="lb-trophy">${TROPHY}</span><div class="lb-head-text"><h3>Puzzle leaderboard</h3><p class="lb-tag">Ranked by puzzle rating</p></div>
+    let foot;
+    if (online) {
+      const m = inTop ? await loadOnMine(b.key.slice(3)) : null;
+      const hint = m ? hintFor(rows, idx, m) : "";
+      foot = inTop
+        ? hint
+          ? `<p class="lb-hint">${hint}</p>`
+          : ""
+        : await onlineMeHtml(rows, b);
+    } else {
+      const hint = inTop ? hintFor(rows, idx) : "";
+      foot = inTop
+        ? hint
+          ? `<p class="lb-hint">${hint}</p>`
+          : ""
+        : await myRankHtml(rows);
+    }
+    if (seq !== homeSeq) return; // the player switched tabs meanwhile
+    host.innerHTML = `<div class="lb-card-head"><span class="lb-trophy">${TROPHY}</span><div class="lb-head-text"><h3>${titleText()}</h3><p class="lb-tag">${tagText()}</p></div>
         <button type="button" class="lb-link" data-lb="open">See all</button></div>
+      ${switchHtml()}
       ${
         rows.length
           ? `<ol class="lb-list">${rows.map((r, i) => rowHtml(r, i, me && r.uid === me.uid, max)).join("")}</ol>`
-          : `<p class="lb-empty">No one is on the board yet. Solve a puzzle to be the first!</p>`
+          : `<p class="lb-empty">${emptyText()}</p>`
       }
-      ${inTop ? (hint ? `<p class="lb-hint">${hint}</p>` : "") : await myRankHtml(rows)}`;
+      ${foot}`;
     wireAvatars(host);
     if (!homeAnimated && rows.length) {
       homeAnimated = true;
       countUp(host);
     }
   } catch {
-    host.innerHTML = "";
+    if (seq === homeSeq) host.innerHTML = "";
   }
 }
 
@@ -466,7 +624,7 @@ function updatePuzzleBtn() {
     sub.textContent = "See who is on top";
     return;
   }
-  fetchRank(mine.rating)
+  fetchRank(mine.rating, PUZZLE)
     .then((r) => {
       noteRank(r);
       sub.textContent = `You are #${r} · see top players`;
@@ -500,7 +658,7 @@ function ensureModal() {
   if (modal) return modal;
   modal = document.createElement("div");
   modal.className = "lb-overlay";
-  modal.innerHTML = `<div class="lb-dialog" role="dialog" aria-modal="true" aria-label="Puzzle leaderboard">
+  modal.innerHTML = `<div class="lb-dialog" role="dialog" aria-modal="true" aria-label="Leaderboard">
     <button type="button" class="lb-x" aria-label="Close">×</button>
     <div class="lb-body"></div></div>`;
   document.body.appendChild(modal);
@@ -533,7 +691,7 @@ function paintDialog(animate = false) {
     shown < n
       ? `<button type="button" class="lb-more" data-lb="more">Show ${Math.min(PAGE, n - shown)} more</button>`
       : n >= MAX_LIST
-        ? `<p class="lb-end">That is the top ${MAX_LIST}. Keep solving to climb!</p>`
+        ? `<p class="lb-end">${isOnline() ? `That is the top ${MAX_LIST}. Keep playing to climb!` : `That is the top ${MAX_LIST}. Keep solving to climb!`}</p>`
         : "";
   box.innerHTML = `${usePodium ? podiumHtml(rows) : ""}${list ? `<ol class="lb-list lb-rest">${list}</ol>` : ""}${more}`;
   wireAvatars(box);
@@ -541,25 +699,33 @@ function paintDialog(animate = false) {
   if (animate) countUp(box);
 }
 
+let listSeq = 0;
 async function openList() {
   const m = ensureModal();
   const body = m.querySelector(".lb-body");
-  body.innerHTML = `<h2>Puzzle leaderboard</h2><p class="lb-sub">Ranked by puzzle rating</p><p class="lb-empty">Loading…</p>`;
+  const seq = ++listSeq;
+  const b = board();
+  const online = isOnline();
+  body.innerHTML = `<h2>${titleText()}</h2><p class="lb-sub">${tagText()}</p>${switchHtml()}<p class="lb-empty">Loading…</p>`;
   try {
     ensure();
-    const rows = await fetchTop(MAX_LIST);
-    if (!modal) return;
+    if (online && me) await loadOnMine(b.key.slice(3));
+    const rows = await fetchTop(MAX_LIST, b);
+    if (!modal || seq !== listSeq) return;
     dlg = { rows, shown: FIRST };
     const count =
       rows.length >= MAX_LIST
         ? `top ${MAX_LIST}`
         : `${rows.length} player${rows.length === 1 ? "" : "s"}`;
-    body.innerHTML = `<h2>Puzzle leaderboard</h2><p class="lb-sub">Ranked by puzzle rating · ${count}</p>
-      ${rows.length ? '<div class="lb-full"></div>' : `<p class="lb-empty">No one is on the board yet. Solve a puzzle to be the first!</p>`}
-      <div class="lb-foot">${await myRankHtml(rows)}</div>`;
+    const foot = online ? await onlineMeHtml(rows, b) : await myRankHtml(rows);
+    if (!modal || seq !== listSeq) return;
+    body.innerHTML = `<h2>${titleText()}</h2><p class="lb-sub">${tagText()} · ${count}</p>${switchHtml()}
+      ${rows.length ? '<div class="lb-full"></div>' : `<p class="lb-empty">${emptyText()}</p>`}
+      <div class="lb-foot">${foot}</div>`;
     if (rows.length) paintDialog(true);
   } catch {
-    body.innerHTML = `<h2>Puzzle leaderboard</h2><p class="lb-empty">The leaderboard is unavailable right now. Try again later.</p>`;
+    if (seq === listSeq)
+      body.innerHTML = `<h2>${titleText()}</h2>${switchHtml()}<p class="lb-empty">The leaderboard is unavailable right now. Try again later.</p>`;
   }
 }
 
@@ -573,7 +739,16 @@ async function onClick(e) {
   if (!b) return;
   const a = b.dataset.lb;
   if (a === "open") openList();
-  else if (a === "more") {
+  else if (a === "tab" || a === "speed") {
+    if (a === "tab") view.tab = b.dataset.v === "puzzle" ? "puzzle" : "online";
+    else if (SPEEDS.some((x) => x[0] === b.dataset.v)) view.speed = b.dataset.v;
+    homeAnimated = false; // numbers count up again on the new list
+    renderHomeCard();
+    if (modal) openList();
+  } else if (a === "play") {
+    closeModal();
+    document.querySelector(".home-card-online")?.click();
+  } else if (a === "more") {
     dlg.shown = Math.min(MAX_LIST, dlg.shown + PAGE);
     paintDialog();
   } else if (a === "signin") openSignIn();
@@ -600,6 +775,7 @@ function refreshAll() {
   if (modal) openList();
 }
 export function refreshLeaderboard() {
+  invalidateOnline(); // new rated games may have been played since the last visit
   renderHomeCard();
   updatePuzzleBtn();
 }
@@ -626,6 +802,7 @@ export function initLeaderboard(opts = {}) {
     ensure();
     onAuthStateChanged(auth, async (u) => {
       me = u || null;
+      invalidateOnline();
       await loadMine();
       if (mine) lbPush();
       refreshAll();

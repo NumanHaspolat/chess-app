@@ -2060,6 +2060,7 @@ export function initOnline(c) {
   overlay = document.createElement("div");
   overlay.className = "drill-complete-overlay bot-result-overlay";
   overlay.hidden = true;
+  overlay.style.background = "rgba(0, 0, 0, 0.32)"; // light dim: the ratings next to the names stay easy to see
   overlay.innerHTML = `<div class="drill-complete-card bot-result-card"><div class="bot-result-icon ol-r-icon"></div>
     <h2 class="ol-r-title"></h2><p class="ol-r-text"></p><p class="ol-r-rating" hidden></p><p class="ol-r-rm ol-rating-line" hidden></p>
     <div class="drill-complete-buttons"><button type="button" data-ol="rematch">Rematch</button><button type="button" data-ol="analyse">Analyse</button><button type="button" data-ol="close">Close</button></div></div>`;

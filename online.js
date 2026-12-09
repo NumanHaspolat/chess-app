@@ -472,7 +472,7 @@ function decorateStrips(topEl, bottomEl, topColor, bottomColor) {
       wrap.dataset.profile = p.uid;
       wrap.dataset.pname = p.name || "";
     }
-    wrap.innerHTML = `${avatarHtml(p)}<span class="strip-name ol-name"><b>${esc(p?.name || "Waiting…")}</b><small>${p?.guest ? '<em class="ol-guest">guest</em> ' : ""}<em class="ol-rt">${esc(ratingTag(p))}</em></small></span>`;
+    wrap.innerHTML = `${avatarHtml(p)}<span class="strip-name ol-name"><b>${esc(p?.name || "Waiting…")}</b><small>${p?.guest ? '<em class="ol-guest">guest</em> ' : ""}<em class="ol-rt"${rtAttr(p)}>${esc(ratingTag(shownRating(p)))}</em></small></span>`;
     el.prepend(wrap);
     const clock = document.createElement("span");
     clock.className = "ol-clock";
@@ -689,6 +689,7 @@ function onSnap(snap) {
     if (phase === "over") {
       applyRating();
       paintRating();
+      animateRatings();
       paintRematch();
       // the opponent asks for a rematch: bring the pop-up back, so nobody has to scroll
       if (
@@ -846,6 +847,56 @@ function ratingTag(p) {
   if (!p || p.guest) return "1500?";
   const r = p.rating ?? 1500;
   return (p.games ?? 0) < PLACEMENT ? `${r}?` : String(r);
+}
+// rating shown next to a name: after a rated game it is the new rating (the animation below counts up to it)
+function shownRating(p) {
+  const a = S.doc?.status === "over" && p?.uid ? S.doc.applied?.[p.uid] : null;
+  return a ? { ...p, rating: a.r, games: (p.games ?? 0) + 1 } : p;
+}
+const rtAttr = (p) => (p?.uid ? ` data-rt-uid="${esc(p.uid)}"` : "");
+// finished rated game: the rating next to each name counts to the new value and shows +/- for a moment
+const RT_SEEN = new Set();
+function animateRatings() {
+  const d = S.doc;
+  if (!d || d.status !== "over") return;
+  for (const c of ["w", "b"]) {
+    const p = d.players?.[c];
+    const a = p?.uid && !p.guest ? d.applied?.[p.uid] : null;
+    if (!a) continue;
+    const key = `${S.id}:${p.uid}`;
+    if (RT_SEEN.has(key)) continue;
+    RT_SEEN.add(key);
+    playRt(p, a);
+  }
+}
+function playRt(p, a) {
+  const from = a.r - a.d;
+  const q = (p.games ?? 0) + 1 < PLACEMENT ? "?" : "";
+  document
+    .querySelectorAll(`#play [data-rt-uid="${CSS.escape(p.uid)}"]`)
+    .forEach((el) => {
+      const t0 = performance.now();
+      const step = (t) => {
+        const k = Math.min(1, (t - t0) / 900);
+        const e = 1 - Math.pow(1 - k, 3);
+        el.textContent = `${Math.round(from + (a.r - from) * e)}${q}`;
+        if (k < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+      const chip = document.createElement("em");
+      chip.textContent = `${a.d >= 0 ? "+" : "−"}${Math.abs(a.d)}`;
+      chip.style.cssText = `font-style:normal;font-weight:700;margin-left:6px;display:inline-block;color:${a.d >= 0 ? "#7fe09a" : "#ff8a80"}`;
+      el.after(chip);
+      chip.animate(
+        [
+          { opacity: 0, transform: "translateY(6px)" },
+          { opacity: 1, transform: "translateY(0)", offset: 0.15 },
+          { opacity: 1, transform: "translateY(0)", offset: 0.75 },
+          { opacity: 0, transform: "translateY(-6px)" },
+        ],
+        { duration: 2600, easing: "ease-out" },
+      ).onfinish = () => chip.remove();
+    });
 }
 const gameMode = (d) =>
   d?.rated && !d.players?.w?.guest && !d.players?.b?.guest ? "Rated" : "Casual";
@@ -1569,7 +1620,7 @@ function renderGame(d) {
     const live = !over && d.status === "active" && turn === c;
     return `<div class="ol-pcard${live ? " turn" : ""}${label === "you" ? " me" : ""}${profAttr(p) ? " pf-link" : ""}"${profAttr(p)}>
       ${avatarHtml(p, "sm")}
-      <span class="ol-pname">${esc(p?.name || "…")}${p?.guest ? ' <em class="ol-guest">guest</em>' : ""} <em class="ol-rt">${esc(ratingTag(p))}</em></span>
+      <span class="ol-pname">${esc(p?.name || "…")}${p?.guest ? ' <em class="ol-guest">guest</em>' : ""} <em class="ol-rt"${rtAttr(p)}>${esc(ratingTag(shownRating(p)))}</em></span>
       <span class="ol-pwho">${label === "you" ? "You" : label === "opp" ? "Opponent" : colorName(c)}</span>
     </div>`;
   };
@@ -1593,7 +1644,6 @@ function renderGame(d) {
   panel.innerHTML = `${head}
     <p class="ol-chips"><span class="ol-chip2">${esc(tcLabel(d.tc))}</span><span class="ol-chip2 cat-${catId(d.tc)}">${tcCategory(d.tc)}</span><span class="ol-chip2 ${gameMode(d) === "Rated" ? "rated" : ""}">${gameMode(d)}</span>${S.me ? "" : '<span class="ol-chip2">Spectating</span>'}</p>
     <p class="ol-result">${over ? esc(resultText()) : ""}</p>
-    <p id="ol-rating-line" class="ol-rating-line" hidden></p>
     ${actions}
     ${!over ? '<p class="ol-hint">Premoves work: move while your opponent is thinking (enable in Settings).</p>' : ""}`;
 }

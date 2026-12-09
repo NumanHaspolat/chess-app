@@ -236,4 +236,25 @@ export default {
   "No moves": "Hamle yok",
   Yesterday: "Dün",
   "Yesterday, {n}": "Dün, {n}",
+  "Nothing to show yet": "Henüz gösterilecek bir şey yok",
+  "This player's summary appears after they open Chexel with the latest version.":
+    "Bu oyuncunun özeti, Chexel'i son sürümle açınca görünür.",
+  "No openings yet": "Henüz açılış yok",
+  "This player has not studied an opening yet.":
+    "Bu oyuncu henüz bir açılış çalışmadı.",
+  "Studied openings": "Çalışılan açılışlar",
+  "Mastered variations": "Ustalaşılan varyasyonlar",
+  Trainings: "Antrenmanlar",
+  "{n} of {m} variations mastered": "{n} / {m} varyasyon ustalaşıldı",
+  "Best rating": "En iyi puan",
+  "Success rate": "Başarı oranı",
+  "Current streak": "Güncel seri",
+  "Best streak": "En iyi seri",
+  "No achievements yet": "Henüz başarım yok",
+  "Nothing unlocked so far.": "Şimdiye kadar hiçbir şey açılmadı.",
+  "No profile summary yet": "Henüz profil özeti yok",
+  "Could not load this profile.": "Bu profil yüklenemedi.",
+  "Player profile": "Oyuncu profili",
+  "This player has no saved online games yet.":
+    "Bu oyuncunun kayıtlı online maçı yok.",
 };

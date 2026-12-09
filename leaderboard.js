@@ -415,7 +415,7 @@ function rowHtml(r, i, isMe, max) {
   const av = lead
     ? `<span class="lb-crownwrap"><span class="lb-crown">${CROWN}</span>${avatar(r)}</span>`
     : avatar(r);
-  return `<li class="lb-row r${i + 1}${isMe ? " me" : ""}" style="--i:${Math.min(i, 12)};--w:${pct(r.rating, max).toFixed(1)}%"><i class="lb-bar"></i><span class="lb-rank">${i + 1}</span>${av}
+  return `<li class="lb-row pf-link r${i + 1}${isMe ? " me" : ""}" data-profile="${esc(r.uid)}" data-pname="${esc(r.name)}" style="--i:${Math.min(i, 12)};--w:${pct(r.rating, max).toFixed(1)}%"><i class="lb-bar"></i><span class="lb-rank">${i + 1}</span>${av}
     <span class="lb-who"><span class="lb-name">${esc(r.name)}${isMe ? " <em>you</em>" : ""}</span><span class="lb-meta">${esc(metaText(r))}</span></span><strong class="lb-score">${r.rating}</strong></li>`;
 }
 
@@ -425,7 +425,7 @@ function podiumHtml(rows) {
     .map((k) => {
       const r = rows[k];
       const isMe = me && r.uid === me.uid;
-      return `<div class="lb-pod p${k + 1}${isMe ? " me" : ""}" style="--i:${k}">
+      return `<div class="lb-pod pf-link p${k + 1}${isMe ? " me" : ""}" data-profile="${esc(r.uid)}" data-pname="${esc(r.name)}" style="--i:${k}">
         <div class="lb-pod-av">${k === 0 ? `<span class="lb-crown">${CROWN}</span>` : ""}<span class="lb-ring"></span>${avatar(r)}</div>
         <span class="lb-pod-name">${esc(r.name)}${isMe ? " <em>you</em>" : ""}</span>
         <strong class="lb-score">${r.rating}</strong>

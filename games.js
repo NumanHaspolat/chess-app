@@ -32,11 +32,9 @@ const avatar = (name) => {
   return `<span class="gm-av" style="--av:${AV[h % AV.length]}">${esc([...(name || "?").trim()][0]?.toUpperCase() || "?")}</span>`;
 };
 
-export function initGames(api) {
-  const pane = document.querySelector('[data-pane="games"]');
-  const root = pane?.querySelector("#games-root");
-  if (!pane || !root) return;
-
+// The list UI. Used for my own Profile > Games tab and (readonly) for other players' profiles.
+export function createGames(root, api, opts = {}) {
+  const ro = !!opts.readonly;
   let rows = [];
   let last = null;
   let more = false;
@@ -51,6 +49,7 @@ export function initGames(api) {
     return {
       opp: w ? r.bName : r.wName,
       oppR: w ? r.bRating : r.wRating,
+      oppUid: w ? r.bUid : r.wUid,
       myR: w ? r.wRating : r.bRating,
     };
   };
@@ -177,7 +176,10 @@ export function initGames(api) {
   }
   function rowHtml(r) {
     const o = outcome(r);
-    const { opp, oppR } = mine(r);
+    const { opp, oppR, oppUid } = mine(r);
+    const link = oppUid
+      ? ` data-profile="${esc(oppUid)}" data-pname="${esc(opp)}"`
+      : "";
     const delta = Number.isInteger(r.delta)
       ? `<span class="gm-delta ${r.delta > 0 ? "up" : r.delta < 0 ? "down" : ""}">${r.delta >= 0 ? "+" : "−"}${Math.abs(r.delta)}${Number.isInteger(r.after) ? ` <small>→ ${r.after}</small>` : ""}</span>`
       : "";
@@ -186,7 +188,7 @@ export function initGames(api) {
       <button type="button" class="gm-main" data-gm="toggle" aria-expanded="${isOpen}">
         <span class="gm-res ${o}">${o === "w" ? "Win" : o === "l" ? "Loss" : "Draw"}</span>
         ${avatar(opp)}
-        <span class="gm-who"><b>${esc(opp)}${Number.isInteger(oppR) ? ` <em>${oppR}</em>` : ""}</b>
+        <span class="gm-who"><b${link ? ` class="pf-link"${link}` : ""}>${esc(opp)}${Number.isInteger(oppR) ? ` <em>${oppR}</em>` : ""}</b>
           <small>${esc(reasonText(r))}</small></span>
         <span class="gm-meta"><span class="gm-chip2 cat-${esc(r.cat)}">${esc(tcText(r))} · ${esc(speedLabel(r.cat))}</span>
           <small>${r.rated ? "Rated" : "Casual"} · ${r.color === "w" ? "White" : "Black"} · ${Math.ceil((r.moves?.length || 0) / 2)} moves</small></span>
@@ -207,13 +209,13 @@ export function initGames(api) {
       <div class="gm-acts">
         <button type="button" class="gm-primary" data-gm="analyse">Analyse game</button>
         <button type="button" data-gm="copy">Copy PGN</button>
-        <button type="button" class="gm-danger" data-gm="delete">Delete</button>
+        ${ro ? "" : '<button type="button" class="gm-danger" data-gm="delete">Delete</button>'}
       </div>
     </div>`;
   }
 
   function paint() {
-    if (state === "guest") {
+    if (state === "guest" && !ro) {
       root.innerHTML = `<div class="gm-empty"><strong>Your game history</strong><p>Sign in to keep a history of your online games and analyse them later.</p></div>`;
       return;
     }
@@ -226,7 +228,9 @@ export function initGames(api) {
       return;
     }
     if (!rows.length) {
-      root.innerHTML = `<div class="gm-empty"><strong>No games yet</strong><p>Finished online games appear here, with their moves, so you can analyse them.</p><button type="button" class="gm-primary" data-gm="play">Play online</button></div>`;
+      root.innerHTML = ro
+        ? `<div class="gm-empty"><strong>No games yet</strong><p>This player has no saved online games yet.</p></div>`
+        : `<div class="gm-empty"><strong>No games yet</strong><p>Finished online games appear here, with their moves, so you can analyse them.</p><button type="button" class="gm-primary" data-gm="play">Play online</button></div>`;
       return;
     }
     const list = shown();
@@ -243,7 +247,7 @@ export function initGames(api) {
       paint();
     }
     try {
-      if (!api.signedIn()) {
+      if (!ro && !api.signedIn()) {
         state = "guest";
         rows = [];
         return;
@@ -315,9 +319,18 @@ export function initGames(api) {
     else if (a === "play") api.play?.();
   });
 
+  return { load: () => load(true) };
+}
+
+// my own Profile > Games tab
+export function initGames(api) {
+  const pane = document.querySelector('[data-pane="games"]');
+  const root = pane?.querySelector("#games-root");
+  if (!pane || !root) return;
+  const g = createGames(root, api);
   // load whenever the tab becomes visible (cheap: one page of 30 small documents)
   const refresh = () => {
-    if (!pane.hidden && pane.offsetParent !== null) load(true);
+    if (!pane.hidden && pane.offsetParent !== null) g.load();
   };
   new MutationObserver(refresh).observe(pane, {
     attributes: true,

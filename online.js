@@ -11,6 +11,8 @@
 import { getNick, currentUser } from "./src/cloud.js";
 import { qrSvg } from "./src/qr.js";
 import { initGames } from "./games.js";
+import { initProfileView } from "./profile-view.js";
+import { initPublicProfile } from "./public-profile.js";
 import { toast } from "./src/toast.js";
 import {
   initializeApp,
@@ -134,6 +136,11 @@ function freshState() {
 }
 
 const $ = (id) => document.getElementById(id);
+// attributes that make a player clickable (opens the profile sheet). Guests have no profile.
+const profAttr = (p) =>
+  p && p.uid && !p.guest
+    ? ` data-profile="${String(p.uid).replace(/[^A-Za-z0-9_-]/g, "")}" data-pname="${String(p.name || "").replace(/[<>"&']/g, "")}"`
+    : "";
 const esc = (s) =>
   String(s ?? "").replace(
     /[&<>"']/g,
@@ -460,6 +467,11 @@ function decorateStrips(topEl, bottomEl, topColor, bottomColor) {
     const p = S.doc.players?.[color];
     const wrap = document.createElement("span");
     wrap.className = "ol-who";
+    if (profAttr(p)) {
+      wrap.classList.add("pf-link");
+      wrap.dataset.profile = p.uid;
+      wrap.dataset.pname = p.name || "";
+    }
     wrap.innerHTML = `${avatarHtml(p)}<span class="strip-name ol-name"><b>${esc(p?.name || "Waiting…")}</b><small>${p?.guest ? '<em class="ol-guest">guest</em> ' : ""}<em class="ol-rt">${esc(ratingTag(p))}</em></small></span>`;
     el.prepend(wrap);
     const clock = document.createElement("span");
@@ -1222,7 +1234,7 @@ function openRows() {
     .map(
       (r) =>
         `<button type="button" class="ol-row cat-${catId(r.tc)}" data-seek="${esc(r.gameId)}">
-          <span class="ol-row-name">${esc(r.name)} <em class="ol-rt">${esc(ratingTag(r))}</em>${r.rated ? ' <em class="ol-rated">rated</em>' : ""}</span>
+          <span class="ol-row-name"><span${profAttr(r) ? ` class="pf-link"${profAttr(r)}` : ""}>${esc(r.name)}</span> <em class="ol-rt">${esc(ratingTag(r))}</em>${r.rated ? ' <em class="ol-rated">rated</em>' : ""}</span>
           <b>${esc(tcLabel(r.tc))}</b><small>${tcCategory(r.tc)}</small></button>`,
     )
     .join("");
@@ -1555,7 +1567,7 @@ function renderGame(d) {
   const card = (c, label) => {
     const p = d.players?.[c];
     const live = !over && d.status === "active" && turn === c;
-    return `<div class="ol-pcard${live ? " turn" : ""}${label === "you" ? " me" : ""}">
+    return `<div class="ol-pcard${live ? " turn" : ""}${label === "you" ? " me" : ""}${profAttr(p) ? " pf-link" : ""}"${profAttr(p)}>
       ${avatarHtml(p, "sm")}
       <span class="ol-pname">${esc(p?.name || "…")}${p?.guest ? ' <em class="ol-guest">guest</em>' : ""} <em class="ol-rt">${esc(ratingTag(p))}</em></span>
       <span class="ol-pwho">${label === "you" ? "You" : label === "opp" ? "Opponent" : colorName(c)}</span>
@@ -1809,6 +1821,8 @@ function saveHistory(d) {
     cat: catId(d.tc),
     wName: String(w.name || "White").slice(0, 24),
     bName: String(b.name || "Black").slice(0, 24),
+    wUid: w.guest ? null : String(w.uid || "").slice(0, 40) || null,
+    bUid: b.guest ? null : String(b.uid || "").slice(0, 40) || null,
     wRating: w.guest ? null : int(w.rating),
     bRating: b.guest ? null : int(b.rating),
     moves: d.moves.slice(0, 600),
@@ -1944,6 +1958,16 @@ export function initOnline(c) {
   panel.hidden = true;
   host.prepend(panel);
   panel.addEventListener("click", handleClick);
+  try {
+    initProfileView({
+      Chess: c.Chess,
+      analyse: (pgn, orient, white, black, you) =>
+        c.analyse(pgn, orient, white, black, you),
+    });
+    initPublicProfile();
+  } catch (e) {
+    console.warn("[profile] init failed", e);
+  }
   try {
     initGames({
       list: histList,

@@ -195,6 +195,7 @@ export function initProfileView(api) {
       <button type="button" class="pf-x" aria-label="Close">×</button>
       <div class="pf-head">${avatar(nameHint, "", "big")}<div class="pf-id"><h2>${esc(nameHint || "Player")}</h2><p class="pf-sub">Loading…</p></div></div>
       <div class="pf-rt"></div>
+      <div class="pf-chips"></div>
       <div class="pf-tabs" role="tablist">
         <button type="button" class="pf-tab on" data-pf="games">Games</button>
         <button type="button" class="pf-tab" data-pf="openings">Openings</button>
@@ -274,6 +275,12 @@ export function initProfileView(api) {
           : "1500?";
         return `<span class="pf-r cat-${id}"><small>${label}</small><b>${tag}</b></span>`;
       }).join("");
+      const st = p?.stats;
+      overlay.querySelector(".pf-chips").innerHTML = st
+        ? `<span class="pf-chip brill"><b>!!</b> ${st.brilliant || 0} brilliant moves</span><span class="pf-chip"><b>${st.reviews || 0}</b> games reviewed</span>${st.accuracy ? `<span class="pf-chip"><b>${st.accuracy}%</b> best accuracy</span>` : ""}`
+        : p
+          ? `<span class="pf-chip">!! Brilliant count appears after this player opens Chexel again</span>`
+          : "";
       overlay.querySelector('[data-pf-pane="openings"]').innerHTML = p
         ? openingsPane(p)
         : noSummary();

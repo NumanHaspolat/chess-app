@@ -133,6 +133,8 @@ export function createGames(root, api, opts = {}) {
     );
     c.setHeader("White", r.wName || "White");
     c.setHeader("Black", r.bName || "Black");
+    if (Number.isInteger(r.wRating)) c.setHeader("WhiteElo", String(r.wRating));
+    if (Number.isInteger(r.bRating)) c.setHeader("BlackElo", String(r.bRating));
     c.setHeader("Result", r.result);
     c.setHeader("TimeControl", `${r.base}+${r.inc}`);
     return c.pgn();
@@ -176,7 +178,7 @@ export function createGames(root, api, opts = {}) {
   }
   function rowHtml(r) {
     const o = outcome(r);
-    const { opp, oppR, oppUid } = mine(r);
+    const { opp, oppR, oppUid, myR } = mine(r);
     const link = oppUid
       ? ` data-profile="${esc(oppUid)}" data-pname="${esc(opp)}"`
       : "";
@@ -191,7 +193,7 @@ export function createGames(root, api, opts = {}) {
         <span class="gm-who"><b${link ? ` class="pf-link"${link}` : ""}>${esc(opp)}${Number.isInteger(oppR) ? ` <em>${oppR}</em>` : ""}</b>
           <small>${esc(reasonText(r))}</small></span>
         <span class="gm-meta"><span class="gm-chip2 cat-${esc(r.cat)}">${esc(tcText(r))} · ${esc(speedLabel(r.cat))}</span>
-          <small>${r.rated ? "Rated" : "Casual"} · ${r.color === "w" ? "White" : "Black"} · ${Math.ceil((r.moves?.length || 0) / 2)} moves</small></span>
+          <small>${r.rated ? "Rated" : "Casual"} · ${r.color === "w" ? "White" : "Black"}${Number.isInteger(myR) ? ` (${myR})` : ""} · ${Math.ceil((r.moves?.length || 0) / 2)} moves</small></span>
         <span class="gm-right">${delta}<small>${esc(when(r.t))}</small></span>
         <span class="gm-chev" aria-hidden="true">›</span>
       </button>

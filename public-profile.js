@@ -76,6 +76,11 @@ function collect() {
     title: snap.title?.name || "Pawn",
     badges: snap.earned.map((b) => b.id).slice(0, 200),
     openings,
+    stats: {
+      brilliant: Number(snap.counts?.brilliant) || 0,
+      reviews: Number(snap.counts?.reviews) || 0,
+      accuracy: Number(snap.counts?.bestAccuracy) || 0,
+    },
     puzzle: {
       rating,
       best: Math.max(Number(st.bestRating) || 0, rating),

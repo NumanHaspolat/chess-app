@@ -10999,6 +10999,35 @@ html.pf-lock body {
   border-color: var(--accent-strong);
   font-weight: 700;
 }
+.pf-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+.pf-chips:empty {
+  display: none;
+}
+.pf-chip {
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  border: 1px solid var(--panel-border);
+  background: var(--control);
+}
+.pf-chip b {
+  color: var(--text);
+}
+.pf-chip.brill {
+  color: #26c9c3;
+  border-color: color-mix(in srgb, #26c9c3 45%, transparent);
+  background: color-mix(in srgb, #26c9c3 10%, var(--control));
+}
+.pf-chip.brill b {
+  color: #26c9c3;
+}
+
 .pf-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

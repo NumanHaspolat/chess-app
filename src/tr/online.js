@@ -257,4 +257,7 @@ export default {
   "Player profile": "Oyuncu profili",
   "This player has no saved online games yet.":
     "Bu oyuncunun kayıtlı online maçı yok.",
+  "{n} brilliant moves": "{n} brilliant hamle",
+  "{n} games reviewed": "{n} maç incelendi",
+  "{n} best accuracy": "{n} en iyi doğruluk",
 };

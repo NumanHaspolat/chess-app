@@ -837,10 +837,21 @@ const myR = (tc) => MYR[catOf(tc)];
 const ratingRef = (id, cat) => doc(db, "ratings", id, "cats", cat);
 // public board entry (only players with a settled rating): ratingBoard/{speed}/players/{uid}
 const boardRef = (id, cat) => doc(db, "ratingBoard", cat, "players", id);
+const RATING_GAP = 0.135;
 function eloDelta(my, opp, score) {
-  const k = 2 * SWING[Math.min(my.games || 0, SWING.length - 1)];
-  const e = 1 / (1 + Math.pow(10, ((opp.rating ?? 1500) - my.rating) / 400));
-  return Math.round(k * (score - e));
+  const games = my.games || 0;
+  const base = SWING[Math.min(games, SWING.length - 1)]; // 200, 140, 80, 50, 30, 15, then 10
+  const diff = (opp.rating ?? 1500) - my.rating;
+  const s = Math.max(-0.5, Math.min(0.5, (diff / 100) * RATING_GAP));
+  // a draw against a stronger / weaker player counts a bit more once the rating is settled
+  const drawK = games < PLACEMENT ? 1 : 1.5;
+  return Math.round(
+    score === 1
+      ? base * (1 + s)
+      : score === 0
+        ? -base * (1 - s)
+        : base * s * drawK,
+  );
 }
 // text next to a name: guests and players still in placement show "1500?"
 function ratingTag(p) {

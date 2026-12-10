@@ -1230,7 +1230,7 @@ button:disabled {
   margin: 10px 0 0 auto;
 }
 #analyse .mobile-board-nav {
-  margin-top: -8px;
+  margin-top: -3px;
 }
 @media (max-width: 700px) {
   #analyse .analyse-games-section {
@@ -1249,6 +1249,19 @@ button:disabled {
   padding-top: 18px;
   border-top: 1px solid var(--panel-border);
 }
+
+.analyse-bril-note {
+  margin: 0 0 10px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  animation: bril-pulse 1.4s ease-in-out infinite;
+}
+@keyframes bril-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
 .analyse-game-report h2 {
   margin: 0 0 16px;
   color: var(--accent);
@@ -1694,8 +1707,12 @@ button:disabled {
   }
   .mobile-board-nav {
     width: 100%;
-    margin: 20px 0 16px 0 !important;
+    margin: 25px 0 16px 0 !important;
   }
+}
+
+#analyse .mobile-board-nav {
+  margin-top: 25px !important;
 }
 #analyse-moves {
   max-height: 180px;

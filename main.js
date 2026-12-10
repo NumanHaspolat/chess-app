@@ -2035,9 +2035,11 @@ function runEvaluation(fen, depth = reviewDepth(), isCancelled = () => false) {
 // alternative was not already completely winning.
 // The thresholds live in BRILLIANT_CFG (src/review.js).
 // ---------------------------------------------------------------------------
-const BRILLIANT_EXTRA_DEPTH = 5; // verification depth = review depth + this
-const BRILLIANT_MAX_DEPTH = 19;
-const BRILLIANT_BATCH = 4; // candidates verified in parallel (engine pool)
+const MOBILE = matchMedia("(pointer: coarse)").matches; // phones and tablets
+const BRILLIANT_EXTRA_DEPTH = MOBILE ? 2 : 5; // verification depth = review depth + this
+const BRILLIANT_MAX_DEPTH = MOBILE ? 15 : 19;
+const BRILLIANT_BATCH = MOBILE ? 2 : 4; // candidates verified in parallel (engine pool)
+const BRILLIANT_MAX_CHECKS_MOBILE = 6;
 
 // Decides whether a candidate move deserves "brilliant". Never throws.
 async function checkBrilliant({
@@ -2352,8 +2354,7 @@ async function reviewGame(
     results[i] = judge(moves[i], i, evals[i], evals[i + 1]);
   }
 
-  // Pass 2: deep verification of brilliant candidates (most promising first).
-  // Book moves never get a badge.
+  // Pass 2: brilliant candidates (most promising first). Book moves never get a badge.
   const candidates = [];
   for (let i = bookPlies; i < moves.length; i++) {
     if (results[i].candidate > 0) candidates.push(i);
@@ -2361,14 +2362,109 @@ async function reviewGame(
   candidates.sort(
     (a, b) => results[b].candidate - results[a].candidate || a - b,
   );
-  const toCheck = candidates.slice(0, BRILLIANT_CFG.maxChecks);
+  const toCheck = candidates.slice(
+    0,
+    MOBILE ? BRILLIANT_MAX_CHECKS_MOBILE : BRILLIANT_CFG.maxChecks,
+  );
   const brilliantReport = [];
+
+  // Pass 3: classes, summary and the report on screen. Runs twice: right away
+  // (no brilliant yet), then again when the deep checks are done.
+  const finish = (final) => {
+    for (const color of ["w", "b"]) {
+      Object.assign(summary[color], {
+        brilliant: 0,
+        great: 0,
+        excellent: 0,
+        best: 0,
+        good: 0,
+        inaccuracy: 0,
+        mistake: 0,
+        blunder: 0,
+        accs: [],
+        weights: [],
+      });
+    }
+    classes.length = 0;
+    for (let i = 0; i < moves.length; i++) {
+      const mv = moves[i];
+      const s = summary[mv.color];
+      const res = results[i];
+      // book moves get no badge but still count in the report
+      if (i >= bookPlies) classes[i + 1] = res.cls;
+      s[res.cls]++;
+      s.accs.push(moveAccuracy(res.loss));
+      s.weights.push(weights[i]);
+    }
+    for (const color of ["w", "b"]) {
+      const s = summary[color];
+      s.accuracy = combineAccuracy(s.accs, s.weights);
+    }
+
+    if (typeof analyseMainLine !== "undefined" && analyseMainLine) {
+      analyseMainLine.classes = classes;
+      analyseMoveClasses = classes.slice(0, analyseMainLine.shared + 1);
+    } else {
+      analyseMoveClasses = classes;
+    }
+
+    try {
+      const sig = sanMoves.join(" ");
+      let h = 5381;
+      for (let i = 0; i < sig.length; i++)
+        h = ((h << 5) + h + sig.charCodeAt(i)) | 0;
+      const store = JSON.parse(localStorage.getItem("cx-game-acc") || "{}");
+      store[h] = { w: summary.w.accuracy, b: summary.b.accuracy };
+      localStorage.setItem("cx-game-acc", JSON.stringify(store));
+    } catch {}
+
+    if (final) {
+      // keep the analysis: the same game at the same depth opens without the engine
+      saveCachedReview(cacheKey, evals, deepCache);
+      const mine = summary[analyseOrientation] || {};
+      track("review", {
+        id: cacheKey,
+        brilliant: mine.brilliant || 0,
+        accuracy: mine.accuracy || 0,
+        mistakes: mine.mistake || 0,
+        blunders: mine.blunder || 0,
+      });
+    }
+
+    renderAnalyseReport({
+      totalMoves: total,
+      summary,
+      whitePlayer,
+      blackPlayer,
+      targetUsername,
+    });
+    renderAnalyseMoves();
+    renderAnalyseBoard();
+
+    analyseEvalSeries = evals.map((e) => winPercent(e.cp));
+    analyseGraphClasses = classes;
+    renderEvalGraph();
+
+    if (progressBox) progressBox.style.display = "none";
+    if (reportContent) reportContent.style.display = "block";
+
+    let note = document.getElementById("analyse-bril-note");
+    if (!note) {
+      note = document.createElement("p");
+      note.id = "analyse-bril-note";
+      note.className = "analyse-bril-note";
+      reportContent?.prepend(note);
+    }
+    note.textContent = final ? "" : "Checking key moves for brilliant moves…";
+    note.hidden = final;
+  };
+
+  // report first: the player can read it while the deep checks run
+  finish(toCheck.length === 0);
+  if (!toCheck.length) return;
 
   for (let n = 0; n < toCheck.length; n += BRILLIANT_BATCH) {
     if (runId !== reviewRunId) return;
-    if (progressText) {
-      progressText.textContent = "Analyzing key moves deeper...";
-    }
     const batch = toCheck.slice(n, n + BRILLIANT_BATCH);
     const probes = await Promise.all(
       batch.map((i) =>
@@ -2411,70 +2507,8 @@ async function reviewGame(
       })),
     );
   }
-
-  // Pass 3: classes and summary
-  for (let i = 0; i < moves.length; i++) {
-    const mv = moves[i];
-    const s = summary[mv.color];
-    const res = results[i];
-
-    // Teori hamlelerine rozet verilmez ama rapor sayımına motor değerlendirmesiyle girer
-    if (i >= bookPlies) classes[i + 1] = res.cls;
-
-    s[res.cls]++;
-    s.accs.push(moveAccuracy(res.loss));
-    s.weights.push(weights[i]);
-  }
-
-  // Analizi sakla: aynı maç aynı derinlikte tekrar açılınca motor çalışmaz
-  saveCachedReview(cacheKey, evals, deepCache);
-
-  for (const color of ["w", "b"]) {
-    const s = summary[color];
-    s.accuracy = combineAccuracy(s.accs, s.weights);
-  }
-
-  if (typeof analyseMainLine !== "undefined" && analyseMainLine) {
-    analyseMainLine.classes = classes;
-    analyseMoveClasses = classes.slice(0, analyseMainLine.shared + 1);
-  } else {
-    analyseMoveClasses = classes;
-  }
-
-  const mine = summary[analyseOrientation] || {};
-  try {
-    const sig = sanMoves.join(" ");
-    let h = 5381;
-    for (let i = 0; i < sig.length; i++)
-      h = ((h << 5) + h + sig.charCodeAt(i)) | 0;
-    const store = JSON.parse(localStorage.getItem("cx-game-acc") || "{}");
-    store[h] = { w: summary.w.accuracy, b: summary.b.accuracy };
-    localStorage.setItem("cx-game-acc", JSON.stringify(store));
-  } catch {}
-  track("review", {
-    id: cacheKey,
-    brilliant: mine.brilliant || 0,
-    accuracy: mine.accuracy || 0,
-    mistakes: mine.mistake || 0,
-    blunders: mine.blunder || 0,
-  });
-
-  renderAnalyseReport({
-    totalMoves: total,
-    summary,
-    whitePlayer,
-    blackPlayer,
-    targetUsername,
-  });
-  renderAnalyseMoves();
-  renderAnalyseBoard();
-
-  analyseEvalSeries = evals.map((e) => winPercent(e.cp));
-  analyseGraphClasses = classes;
-  renderEvalGraph();
-
-  if (progressBox) progressBox.style.display = "none";
-  if (reportContent) reportContent.style.display = "block";
+  if (runId !== reviewRunId) return;
+  finish(true);
 }
 
 function setText(id, value) {

@@ -193,6 +193,58 @@ export function createGames(root, api, opts = {}) {
       ${form ? `<div class="gm-tile wide"><span>Last games</span><div class="gm-form">${form}</div></div>` : ""}
     </div>`;
   }
+
+  const CAT_COLOR = {
+    bullet: "#ff6b3d",
+    blitz: "#ffc928",
+    rapid: "#2fb85a",
+    classical: "#3fb6f5",
+  };
+  function graphHtml() {
+    const lines = [];
+    for (const [id, label] of SPEEDS) {
+      if (f.speed !== "all" && f.speed !== id) continue;
+      const g = rows
+        .filter((r) => r.cat === id && r.rated && Number.isInteger(r.after))
+        .sort((a, b) => a.t - b.t);
+      if (!g.length) continue;
+      const vals = [
+        g[0].after - (Number.isInteger(g[0].delta) ? g[0].delta : 0),
+      ];
+      g.forEach((r) => vals.push(r.after));
+      lines.push({ id, label, vals });
+    }
+    if (!lines.length) return "";
+    const all = lines.flatMap((l) => l.vals);
+    const lo = Math.min(...all);
+    const hi = Math.max(...all);
+    const span = Math.max(1, hi - lo);
+    const path = (vals) =>
+      vals
+        .map(
+          (v, i) =>
+            `${((i / Math.max(1, vals.length - 1)) * 300).toFixed(1)},${(80 - ((v - lo) / span) * 70).toFixed(1)}`,
+        )
+        .join(" ");
+    const svg = lines
+      .map(
+        (l) =>
+          `<polyline points="${path(l.vals)}" fill="none" stroke="${CAT_COLOR[l.id]}" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>`,
+      )
+      .join("");
+    const leg = lines
+      .map((l) => {
+        const now = l.vals[l.vals.length - 1];
+        const ch = now - l.vals[0];
+        return `<span style="--c:${CAT_COLOR[l.id]}"><i></i>${l.label} <b>${now}</b> <em class="${ch > 0 ? "up" : ch < 0 ? "down" : ""}">${ch > 0 ? "+" : ch < 0 ? "−" : ""}${Math.abs(ch)}</em></span>`;
+      })
+      .join("");
+    return `<div class="gm-graph"><h4>Rating history</h4>
+      <svg viewBox="0 0 300 90" preserveAspectRatio="none" role="img" aria-label="Rating history">${svg}</svg>
+      <div class="gm-range"><span>${lo}</span><span>${hi}</span></div>
+      <div class="gm-leg">${leg}</div></div>`;
+  }
+
   function filtersHtml() {
     const chip = (grp, v, label, cls = "") =>
       `<button type="button" class="gm-chip ${cls}${f[grp] === v ? " on" : ""}" data-gm="${grp}" data-v="${v}">${label}</button>`;
@@ -261,7 +313,7 @@ export function createGames(root, api, opts = {}) {
       return;
     }
     const list = shown();
-    root.innerHTML = `${statsHtml(list)}${filtersHtml()}
+    root.innerHTML = `${statsHtml(list)}${graphHtml()}${filtersHtml()}
       ${list.length ? `<ul class="gm-list">${list.map(rowHtml).join("")}</ul>` : `<p class="gm-none">No games match these filters.</p>`}
       ${more ? `<button type="button" class="gm-more" data-gm="more">${busy ? "Loading…" : "Show more"}</button>` : ""}`;
   }

@@ -1113,6 +1113,7 @@ async function createGame({
     result: null,
     reason: null,
     rematch: null,
+    series,
   });
   return id;
 }
@@ -1604,6 +1605,31 @@ function paintOffer(name, kind = "draw") {
 }
 
 // One source for the rematch button, so the result pop-up and the side panel always say the same.
+
+// score against this opponent over a chain of rematches (half a point for a draw)
+function seriesOf(d) {
+  const w = d.players?.w?.uid;
+  const b = d.players?.b?.uid;
+  if (!w || !b) return null;
+  const s = { ...(d.series || {}) };
+  if (d.status === "over" && ["1-0", "0-1", "1/2-1/2"].includes(d.result)) {
+    const dr = d.result === "1/2-1/2";
+    s[w] = (s[w] || 0) + (dr ? 0.5 : d.result === "1-0" ? 1 : 0);
+    s[b] = (s[b] || 0) + (dr ? 0.5 : d.result === "0-1" ? 1 : 0);
+  }
+  return s;
+}
+function seriesText(d) {
+  if (!d?.series || !S.me) return "";
+  const s = seriesOf(d);
+  const me = d.players?.[S.me]?.uid;
+  const op = d.players?.[other(S.me)]?.uid;
+  const f = (x) => {
+    const n = Math.floor(x || 0);
+    return x % 1 ? (n ? `${n}½` : "½") : String(n);
+  };
+  return `${f(s?.[me])}–${f(s?.[op])}`;
+}
 function rematchUi(d) {
   if (!S.me || !d) return null;
   const opp = d.players?.[other(S.me)]?.name || "Opponent";
@@ -1621,7 +1647,12 @@ function rematchUi(d) {
       off: true,
       note: `Waiting for ${opp}…`,
     };
-  return { text: "Rematch", pulse: false, off: false, note: "" };
+  return {
+    text: "Rematch",
+    pulse: false,
+    off: false,
+    note: d.series ? `Series ${seriesText(d)}` : "",
+  };
 }
 function paintRematch() {
   if (!overlay || !S.doc || S.phase !== "over") return;
@@ -1696,7 +1727,7 @@ function renderGame(d) {
     offerFromOpp ? "draw" : "tb",
   );
   panel.innerHTML = `${head}
-    <p class="ol-chips"><span class="ol-chip2">${esc(tcLabel(d.tc))}</span><span class="ol-chip2 cat-${catId(d.tc)}">${tcCategory(d.tc)}</span><span class="ol-chip2 ${gameMode(d) === "Rated" ? "rated" : ""}">${gameMode(d)}</span>${S.me ? "" : '<span class="ol-chip2">Spectating</span>'}</p>
+    <p class="ol-chips"><span class="ol-chip2">${esc(tcLabel(d.tc))}</span><span class="ol-chip2 cat-${catId(d.tc)}">${tcCategory(d.tc)}</span><span class="ol-chip2 ${gameMode(d) === "Rated" ? "rated" : ""}">${gameMode(d)}</span>${seriesText(d) ? `<span class="ol-chip2 series">Series ${seriesText(d)}</span>` : ""}${S.me ? "" : '<span class="ol-chip2">Spectating</span>'}</p>
     <p class="ol-result">${over ? esc(resultText()) : ""}</p>
     ${actions}
     ${!over ? '<p class="ol-hint">Premoves work: move while your opponent is thinking (enable in Settings).</p>' : ""}`;
@@ -1903,6 +1934,7 @@ async function action(a) {
         inc: d.tc.inc,
         color,
         rated: !!d.rated,
+        series: seriesOf(d),
       });
       await write({ rematch: { by: S.me, id } });
       watchRematch(id); // stay here showing "Rematch 1/2" until the opponent accepts
@@ -2079,6 +2111,39 @@ function readLast() {
 let resumeUnsub = null;
 let resumeTick = null;
 let resumeDoc = null;
+let resumeId = "";
+let resumeClosing = false;
+
+// open a game page by id (a finished game settles my rating there, without the result pop-up)
+function goToGame(id) {
+  const el = document.getElementById("ol-resume");
+  if (el) el.hidden = true;
+  if (id) history.replaceState(null, "", `#online/${id}`);
+  ctx.showPage("online");
+}
+// my game ran out of time while nobody had it open: whoever opens the site first closes it
+async function closeIfTimedOut(id, d) {
+  if (resumeClosing || !id || d.status !== "active" || !d.lastAt?.toMillis)
+    return false;
+  const mover = (d.moves?.length || 0) % 2 === 0 ? "w" : "b";
+  const left = (d.clk?.[mover] ?? 1) - (Date.now() - d.lastAt.toMillis());
+  if (left > -3000) return false; // 3 s of grace for clock differences
+  resumeClosing = true;
+  try {
+    await updateDoc(gameRef(id), {
+      status: "over",
+      result: mover === "w" ? "0-1" : "1-0",
+      reason: "timeout",
+      drawOffer: null,
+    });
+    return true;
+  } catch (e) {
+    resumeClosing = false;
+    console.warn("[online] timeout close failed", e?.code || e);
+    return false;
+  }
+}
+
 function resumeEl() {
   let el = document.getElementById("ol-resume");
   if (el) return el;
@@ -2087,43 +2152,69 @@ function resumeEl() {
   el.hidden = true;
   el.setAttribute("role", "alert");
   el.innerHTML = `<div class="ol-resume-txt"><b>Game in progress</b><small></small></div><button type="button">Reconnect</button>`;
-  el.querySelector("button").addEventListener("click", () => {
-    el.hidden = true;
-    ctx.showPage("online");
-  });
+  el.querySelector("button").addEventListener("click", () =>
+    goToGame(resumeId),
+  );
   document.body.appendChild(el);
   return el;
 }
 function paintResume() {
   const el = resumeEl();
   const d = resumeDoc;
-  if (!d || pageOpen || d.status !== "active" || !uid) {
+  const mineColor =
+    d?.players?.w?.uid === uid ? "w" : d?.players?.b?.uid === uid ? "b" : null;
+  if (!d || pageOpen || !uid || !mineColor) {
     el.hidden = true;
     return;
   }
-  const mine =
-    d.players?.w?.uid === uid ? "w" : d.players?.b?.uid === uid ? "b" : null;
-  if (!mine) {
+  // finished while I was away and my rating has not been applied yet
+  if (d.status === "over") {
+    const unsettled =
+      d.rated &&
+      ["1-0", "0-1", "1/2-1/2"].includes(d.result) &&
+      (d.moves?.length || 0) >= 2 &&
+      !d.applied?.[uid];
+    if (!unsettled) {
+      el.hidden = true;
+      return;
+    }
+    el.querySelector("b").textContent = "Game finished";
+    el.querySelector("small").textContent = "Your rating result is waiting";
+    el.querySelector("button").textContent = "View result";
+    el.hidden = false;
+    return;
+  }
+  if (d.status !== "active") {
     el.hidden = true;
     return;
   }
+  // clock already ran out: close it, then take the player to the result
+  closeIfTimedOut(resumeId, d).then((closed) => {
+    if (!closed) return;
+    toast({ title: "Game ended on time", text: "", kind: "info" });
+    goToGame(resumeId);
+  });
   const mover = (d.moves?.length || 0) % 2 === 0 ? "w" : "b";
-  let left = d.clk?.[mine] ?? 0;
-  if (mover === mine && d.lastAt?.toMillis)
+  let left = d.clk?.[mineColor] ?? 0;
+  if (mover === mineColor && d.lastAt?.toMillis)
     left -= Math.max(0, Date.now() - d.lastAt.toMillis());
   if (left <= 0) {
-    el.hidden = true; // time is up, nothing to go back to
+    el.hidden = true; // time is up, the closing above takes over
     return;
   }
-  const opp = d.players?.[mine === "w" ? "b" : "w"]?.name || "your opponent";
+  const opp =
+    d.players?.[mineColor === "w" ? "b" : "w"]?.name || "your opponent";
+  el.querySelector("b").textContent = "Game in progress";
+  el.querySelector("button").textContent = "Reconnect";
   el.querySelector("small").textContent =
-    `vs ${opp} · ${mover === mine ? "your move" : "their move"} · ${fmtClock(left)} left`;
+    `vs ${opp} · ${mover === mineColor ? "your move" : "their move"} · ${fmtClock(left)} left`;
   el.hidden = false;
 }
 async function watchResume() {
   try {
     const id = readLast();
     if (!id) return;
+    resumeId = id;
     await ready();
     resumeUnsub?.();
     resumeUnsub = onSnapshot(

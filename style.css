@@ -11221,3 +11221,64 @@ html.pf-lock body {
   font-weight: 700;
   cursor: pointer;
 }
+
+.gm-graph {
+  margin: 12px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--panel-border);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--panel) 80%, transparent);
+}
+.gm-graph h4 {
+  margin: 0 0 8px;
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.gm-graph svg {
+  display: block;
+  width: 100%;
+  height: 90px;
+}
+.gm-range {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 2px;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+.gm-leg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 10px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+.gm-leg span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.gm-leg i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--c);
+}
+.gm-leg b {
+  color: var(--text);
+}
+.gm-leg em {
+  font-style: normal;
+}
+.gm-leg em.up {
+  color: #5fe08a;
+}
+.gm-leg em.down {
+  color: #ff8f8f;
+}
+.ol-chip2.series {
+  color: var(--accent-strong);
+  border-color: var(--accent-strong);
+}

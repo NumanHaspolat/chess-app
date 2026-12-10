@@ -1601,6 +1601,7 @@ const BADGE_FALLBACK = {
 };
 
 function renderAnalyseBoard(animate = false) {
+  paintAnalyseStrips();
   if (!analyseBoardEl) return;
 
   const lastMove =
@@ -2560,6 +2561,60 @@ function updateYouBadge(whitePlayer, blackPlayer, targetUsername) {
       }
     });
   }
+}
+
+// player names (and ratings) above and below the analysis board, like the online board
+let analyseStripKey = "";
+function paintAnalyseStrips() {
+  const top = document.getElementById("analyse-strip-top");
+  const bottom = document.getElementById("analyse-strip-bottom");
+  if (!top || !bottom) return;
+  const names = {
+    w: analysePgnMeta.white || "",
+    b: analysePgnMeta.black || "",
+  };
+  const key = `${analyseOrientation}|${names.w}|${names.b}|${reviewRatings.w}|${reviewRatings.b}`;
+  if (key === analyseStripKey) return;
+  analyseStripKey = key;
+  const colors = [
+    "#3d8bfd",
+    "#2fb85a",
+    "#e8833a",
+    "#b86bd6",
+    "#d9a441",
+    "#e0597a",
+    "#4bb3c4",
+    "#7c8cf0",
+  ];
+  const fill = (el, c) => {
+    el.replaceChildren();
+    const name =
+      names[c] && names[c] !== "?" ? names[c] : c === "w" ? "White" : "Black";
+    let h = 0;
+    for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    const who = document.createElement("span");
+    who.className = "ol-who";
+    const av = document.createElement("span");
+    av.className = "ol-av";
+    av.style.setProperty("--av", colors[h % colors.length]);
+    const ini = document.createElement("b");
+    ini.textContent = [...name.trim()][0]?.toUpperCase() || "?";
+    av.appendChild(ini);
+    const txt = document.createElement("span");
+    txt.className = "strip-name ol-name";
+    const b = document.createElement("b");
+    b.textContent = name;
+    const sm = document.createElement("small");
+    sm.textContent =
+      (c === "w" ? "White" : "Black") +
+      (reviewRatings[c] ? ` · ${reviewRatings[c]}` : "");
+    txt.append(b, sm);
+    who.append(av, txt);
+    el.appendChild(who);
+  };
+  const bottomColor = analyseOrientation === "b" ? "b" : "w";
+  fill(bottom, bottomColor);
+  fill(top, bottomColor === "w" ? "b" : "w");
 }
 
 function loadAnalyseGame(

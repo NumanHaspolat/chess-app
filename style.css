@@ -1208,10 +1208,24 @@ button:disabled {
   align-items: start;
 }
 #analyse .board-wrap {
-  transform: translateY(-38px);
+  transform: translateY(-18px);
 }
-#analyse-strip-bottom {
-  display: none;
+/* player strips: as wide as the board, flush with its left and right edge (the eval bar stays outside) */
+#analyse .strip {
+  height: auto;
+  min-height: 38px;
+  gap: 10px;
+  width: var(--size, 100%);
+  max-width: 100%;
+  margin: 0 0 10px auto;
+  padding: 0;
+  box-sizing: border-box;
+}
+#analyse #analyse-strip-bottom {
+  margin: 10px 0 0 auto;
+}
+#analyse .mobile-board-nav {
+  margin-top: -8px;
 }
 @media (max-width: 700px) {
   #analyse .analyse-games-section {
@@ -1223,6 +1237,7 @@ button:disabled {
   color: var(--accent);
   font-size: 1.3rem;
 }
+
 /* ANALYSE GAME REPORT */
 .analyse-game-report {
   margin-top: 24px;

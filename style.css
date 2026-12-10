@@ -1228,7 +1228,13 @@ button:disabled {
 
 #analyse #analyse-strip-bottom {
   margin: 10px 0 0 auto;
+  margin-top: 1rem;
 }
+
+#analyse #analyse-strip-top {
+  margin-bottom: 1rem;
+}
+
 #analyse .mobile-board-nav {
   margin-top: -3px;
 }

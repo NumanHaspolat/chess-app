@@ -398,12 +398,17 @@ function afterMove(move) {
   S.moves = [...S.moves, uci];
   S.turnStartAt = now;
 
+  const ct = (S.doc.ct || []).slice(0, S.moves.length - 1);
+  while (ct.length < S.moves.length - 1) ct.push(null);
+  ct.push(S.clk[mover]); // my remaining time (ms) after this move
+
   const patch = {
     moves: S.moves,
     clk: S.clk,
     lastAt: serverTimestamp(),
     drawOffer: null,
     tbOffer: null,
+    ct,
   };
   const res = resultOf(g);
   if (res)
@@ -1864,6 +1869,7 @@ async function action(a) {
     if (!o || o.by === uid || o.to >= n || n - o.to > 2) return;
     write({
       moves: S.moves.slice(0, o.to),
+      ct: (d.ct || []).slice(0, o.to),
       clk: {
         w: Math.round(Math.max(0, liveClock("w"))),
         b: Math.round(Math.max(0, liveClock("b"))),
@@ -1964,22 +1970,33 @@ function saveHistory(d) {
     wRating: w.guest ? null : int(w.rating),
     bRating: b.guest ? null : int(b.rating),
     moves: d.moves.slice(0, 600),
+    ct: (Array.isArray(d.ct) ? d.ct : [])
+      .slice(0, 600)
+      .map((v) => (Number.isFinite(v) ? Math.round(v) : null)),
     delta: a ? int(a.d) : null,
     after: a ? int(a.r) : null,
   }).catch((e) => console.warn("[online] history not saved", e?.code || e));
 }
 
+function clkTag(ms) {
+  const t = Math.max(0, Math.round(ms / 100));
+  const s = Math.floor(t / 10);
+  return `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}.${t % 10}`;
+}
 function analyse() {
   const d = S.doc;
   if (!d || !S.moves.length) return;
   const copy = new ctx.Chess();
-  for (const u of S.moves) {
+  for (let i = 0; i < S.moves.length; i++) {
+    const u = S.moves[i];
     try {
       copy.move({
         from: u.slice(0, 2),
         to: u.slice(2, 4),
         promotion: u[4] || undefined,
       });
+      if (Number.isFinite(d.ct?.[i]))
+        copy.setComment?.(`[%clk ${clkTag(d.ct[i])}]`);
     } catch {
       break;
     }
@@ -1989,6 +2006,7 @@ function analyse() {
   copy.setHeader("Event", "Chexel online");
   copy.setHeader("White", white);
   copy.setHeader("Black", black);
+  if (d.tc) copy.setHeader("TimeControl", `${d.tc.base}+${d.tc.inc}`);
   if (d.result && d.result !== "*") copy.setHeader("Result", d.result);
   const you = S.me ? d.players[S.me].name : "";
   ctx.analyse(copy.pgn(), S.me || "w", white, black, you);

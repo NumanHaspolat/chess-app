@@ -264,6 +264,7 @@ let analyseCurrentPly = 0;
 let analyseEvalSeries = null; // her pozisyon için beyazın kazanma yüzdesi
 let analyseGraphClasses = [];
 let analysePgnMeta = { white: "", black: "" };
+let analyseClocks = { base: null, list: [] }; // seconds: starting time and time left after each ply
 
 const GRAPH_W = 300;
 const GRAPH_H = 80;
@@ -1602,6 +1603,7 @@ const BADGE_FALLBACK = {
 
 function renderAnalyseBoard(animate = false) {
   paintAnalyseStrips();
+  paintAnalyseClocks();
   if (!analyseBoardEl) return;
 
   const lastMove =
@@ -2565,6 +2567,7 @@ function updateYouBadge(whitePlayer, blackPlayer, targetUsername) {
 
 // player names (and ratings) above and below the analysis board, like the online board
 let analyseStripKey = "";
+
 function paintAnalyseStrips() {
   const top = document.getElementById("analyse-strip-top");
   const bottom = document.getElementById("analyse-strip-bottom");
@@ -2610,11 +2613,51 @@ function paintAnalyseStrips() {
       (reviewRatings[c] ? ` · ${reviewRatings[c]}` : "");
     txt.append(b, sm);
     who.append(av, txt);
-    el.appendChild(who);
+    const ck = document.createElement("span");
+    ck.className = "ol-clock";
+    ck.dataset.olClock = c;
+    ck.hidden = true;
+    el.append(who, ck);
   };
   const bottomColor = analyseOrientation === "b" ? "b" : "w";
   fill(bottom, bottomColor);
   fill(top, bottomColor === "w" ? "b" : "w");
+}
+
+function fmtAnalyseClock(s) {
+  if (s < 10) return `0:${s.toFixed(1).padStart(4, "0")}`;
+  const t = Math.ceil(s);
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const sec = t % 60;
+  return h
+    ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`
+    : `${m}:${String(sec).padStart(2, "0")}`;
+}
+function paintAnalyseClocks() {
+  const { base, list } = analyseClocks;
+  const has = list.some((v) => v != null);
+  const ply = analyseMainLine
+    ? Math.min(analyseCurrentPly, analyseMainLine.shared)
+    : analyseCurrentPly;
+  for (const c of ["w", "b"]) {
+    const el = document.querySelector(
+      `#analyse .strip .ol-clock[data-ol-clock="${c}"]`,
+    );
+    if (!el) continue;
+    el.hidden = !has;
+    if (!has) continue;
+    let v = base; // before that side's first move
+    for (let i = Math.min(ply, list.length) - 1; i >= 0; i--) {
+      if ((i % 2 === 0) === (c === "w") && list[i] != null) {
+        v = list[i];
+        break;
+      }
+    }
+    el.textContent = v == null ? "–" : fmtAnalyseClock(v);
+    el.classList.toggle("running", (ply % 2 === 0) === (c === "w"));
+    el.classList.toggle("low", v != null && v < 20);
+  }
 }
 
 function loadAnalyseGame(
@@ -2645,6 +2688,26 @@ function loadAnalyseGame(
       return Number.isFinite(n) && n > 0 ? n : null;
     };
     reviewRatings = { w: num(h.WhiteElo), b: num(h.BlackElo) };
+    analyseClocks = { base: null, list: [] };
+    try {
+      const tcm = /^(\d+)(?:\+|$)/.exec(
+        String(chess.getHeaders?.().TimeControl || ""),
+      );
+      if (tcm) analyseClocks.base = Number(tcm[1]);
+      const byFen = new Map(
+        (chess.getComments?.() || []).map((c) => [c.fen, c.comment]),
+      );
+      analyseClocks.list = chess.history({ verbose: true }).map((m) => {
+        const x = /\[%clk\s+(\d+):(\d+):(\d+(?:\.\d+)?)\]/.exec(
+          byFen.get(m.after) || "",
+        );
+        return x
+          ? Number(x[1]) * 3600 + Number(x[2]) * 60 + Number(x[3])
+          : null;
+      });
+    } catch {
+      analyseClocks = { base: null, list: [] };
+    }
   }
 
   cancelReview();

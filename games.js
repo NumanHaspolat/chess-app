@@ -109,15 +109,23 @@ export function createGames(root, api, opts = {}) {
         (f.speed === "all" || r.cat === f.speed),
     );
 
-  function sanList(r) {
+  function clkTag(ms) {
+    const t = Math.max(0, Math.round(ms / 100));
+    const s = Math.floor(t / 10);
+    return `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}.${t % 10}`;
+  }
+  function sanList(r, clk = false) {
     try {
       const c = new api.Chess();
-      for (const u of r.moves || [])
+      (r.moves || []).forEach((u, i) => {
         c.move({
           from: u.slice(0, 2),
           to: u.slice(2, 4),
           promotion: u[4] || undefined,
         });
+        if (clk && Number.isFinite(r.ct?.[i]))
+          c.setComment?.(`[%clk ${clkTag(r.ct[i])}]`);
+      });
       return c;
     } catch {
       return null;
@@ -141,7 +149,7 @@ export function createGames(root, api, opts = {}) {
   }
 
   function pgnOf(r) {
-    const c = sanList(r);
+    const c = sanList(r, true);
     if (!c) return "";
     c.setHeader("Event", `Chexel online ${r.rated ? "rated" : "casual"}`);
     c.setHeader(

@@ -1221,6 +1221,11 @@ button:disabled {
   padding: 0;
   box-sizing: border-box;
 }
+
+#analyse .strip .ol-clock {
+  margin-right: 4px;
+}
+
 #analyse #analyse-strip-bottom {
   margin: 10px 0 0 auto;
 }

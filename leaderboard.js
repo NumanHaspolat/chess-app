@@ -655,12 +655,18 @@ function closeModal() {
 }
 
 function ensureModal() {
-  if (modal) return modal;
+  if (modal) {
+    modal.style.zIndex = String((window.__cxZ = (window.__cxZ || 5000) + 1));
+    return modal;
+  }
   modal = document.createElement("div");
   modal.className = "lb-overlay";
   modal.innerHTML = `<div class="lb-dialog" role="dialog" aria-modal="true" aria-label="Leaderboard">
     <button type="button" class="lb-x" aria-label="Close">×</button>
     <div class="lb-body"></div></div>`;
+  modal.style.zIndex = String(
+    (window.__cxZ = Math.max(window.__cxZ || 5000, 5000) + 1),
+  );
   document.body.appendChild(modal);
   modal.addEventListener("click", (e) => {
     if (e.target === modal) closeModal();

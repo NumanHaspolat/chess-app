@@ -207,6 +207,9 @@ export function initProfileView(api) {
       <div class="pf-pane" data-pf-pane="puzzles" hidden></div>
       <div class="pf-pane" data-pf-pane="achievements" hidden></div>
     </div>`;
+    overlay.style.zIndex = String(
+      (window.__cxZ = Math.max(window.__cxZ || 5000, 5000) + 1),
+    );
     document.body.appendChild(overlay);
     document.documentElement.classList.add("pf-lock");
     overlay.addEventListener("click", (e) => {
@@ -277,7 +280,7 @@ export function initProfileView(api) {
       }).join("");
       const st = p?.stats;
       overlay.querySelector(".pf-chips").innerHTML = st
-        ? `<span class="pf-chip brill"><b>!!</b> ${st.brilliant || 0} brilliant moves</span><span class="pf-chip"><b>${st.reviews || 0}</b> games reviewed</span>${st.accuracy ? `<span class="pf-chip"><b>${st.accuracy}%</b> best accuracy</span>` : ""}`
+        ? `<span class="pf-chip brill"><b>!!</b> ${st.brilliant || 0} brilliant moves</span>`
         : p
           ? `<span class="pf-chip">!! Brilliant count appears after this player opens Chexel again</span>`
           : "";

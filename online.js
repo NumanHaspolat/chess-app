@@ -665,6 +665,7 @@ function onSnap(snap) {
   }
 
   if (S.me) writeStr(LAST_KEY, S.id);
+  if (S.me && !resumeUnsub) watchResume();
 
   if (pageOpen) {
     if (!prev || (phaseChanged && phase === "playing")) {
@@ -1980,6 +1981,78 @@ function readLast() {
   }
 }
 
+// "Game in progress" card: shown on any page while one of my games is still running and my clock has time left
+let resumeUnsub = null;
+let resumeTick = null;
+let resumeDoc = null;
+function resumeEl() {
+  let el = document.getElementById("ol-resume");
+  if (el) return el;
+  el = document.createElement("div");
+  el.id = "ol-resume";
+  el.hidden = true;
+  el.setAttribute("role", "alert");
+  el.innerHTML = `<div class="ol-resume-txt"><b>Game in progress</b><small></small></div><button type="button">Reconnect</button>`;
+  el.querySelector("button").addEventListener("click", () => {
+    el.hidden = true;
+    ctx.showPage("online");
+  });
+  document.body.appendChild(el);
+  return el;
+}
+function paintResume() {
+  const el = resumeEl();
+  const d = resumeDoc;
+  if (!d || pageOpen || d.status !== "active" || !uid) {
+    el.hidden = true;
+    return;
+  }
+  const mine =
+    d.players?.w?.uid === uid ? "w" : d.players?.b?.uid === uid ? "b" : null;
+  if (!mine) {
+    el.hidden = true;
+    return;
+  }
+  const mover = (d.moves?.length || 0) % 2 === 0 ? "w" : "b";
+  let left = d.clk?.[mine] ?? 0;
+  if (mover === mine && d.lastAt?.toMillis)
+    left -= Math.max(0, Date.now() - d.lastAt.toMillis());
+  if (left <= 0) {
+    el.hidden = true; // time is up, nothing to go back to
+    return;
+  }
+  const opp = d.players?.[mine === "w" ? "b" : "w"]?.name || "your opponent";
+  el.querySelector("small").textContent =
+    `vs ${opp} · ${mover === mine ? "your move" : "their move"} · ${fmtClock(left)} left`;
+  el.hidden = false;
+}
+async function watchResume() {
+  try {
+    const id = readLast();
+    if (!id) return;
+    await ready();
+    resumeUnsub?.();
+    resumeUnsub = onSnapshot(
+      gameRef(id),
+      (snap) => {
+        resumeDoc = snap.exists() ? snap.data() : null;
+        if (!resumeDoc || resumeDoc.status === "over") {
+          resumeUnsub?.();
+          resumeUnsub = null;
+          clearInterval(resumeTick);
+          resumeTick = null;
+        }
+        paintResume();
+      },
+      () => {},
+    );
+    clearInterval(resumeTick);
+    resumeTick = setInterval(paintResume, 1000);
+  } catch (e) {
+    console.warn("[online] resume check failed", e?.code || e);
+  }
+}
+
 function leave() {
   if (!pageOpen) return;
   pageOpen = false;
@@ -2096,6 +2169,8 @@ export function initOnline(c) {
     if (pageOpen && S.id)
       toast({ title: "Back online", text: "", kind: "info" });
   });
+
+  setTimeout(watchResume, 1200);
 
   // an invite link opened while the site is already loaded
   window.addEventListener("hashchange", () => {

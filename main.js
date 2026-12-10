@@ -2439,6 +2439,15 @@ async function reviewGame(
   }
 
   const mine = summary[analyseOrientation] || {};
+  try {
+    const sig = sanMoves.join(" ");
+    let h = 5381;
+    for (let i = 0; i < sig.length; i++)
+      h = ((h << 5) + h + sig.charCodeAt(i)) | 0;
+    const store = JSON.parse(localStorage.getItem("cx-game-acc") || "{}");
+    store[h] = { w: summary.w.accuracy, b: summary.b.accuracy };
+    localStorage.setItem("cx-game-acc", JSON.stringify(store));
+  } catch {}
   track("review", {
     id: cacheKey,
     brilliant: mine.brilliant || 0,

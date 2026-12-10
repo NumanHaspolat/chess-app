@@ -123,6 +123,23 @@ export function createGames(root, api, opts = {}) {
       return null;
     }
   }
+
+  function accOf(r) {
+    if (ro) return null; // başkasının maçı için sadece kendi analizlerim var
+    try {
+      const sig = (sanList(r)?.history() || []).join(" ");
+      let h = 5381;
+      for (let i = 0; i < sig.length; i++)
+        h = ((h << 5) + h + sig.charCodeAt(i)) | 0;
+      const a = JSON.parse(localStorage.getItem("cx-game-acc") || "{}")[h]?.[
+        r.color
+      ];
+      return typeof a === "number" ? Math.round(a) : null;
+    } catch {
+      return null;
+    }
+  }
+
   function pgnOf(r) {
     const c = sanList(r);
     if (!c) return "";
@@ -193,7 +210,7 @@ export function createGames(root, api, opts = {}) {
         <span class="gm-who"><b${link ? ` class="pf-link"${link}` : ""}>${esc(opp)}${Number.isInteger(oppR) ? ` <em>${oppR}</em>` : ""}</b>
           <small>${esc(reasonText(r))}</small></span>
         <span class="gm-meta"><span class="gm-chip2 cat-${esc(r.cat)}">${esc(tcText(r))} · ${esc(speedLabel(r.cat))}</span>
-          <small>${r.rated ? "Rated" : "Casual"} · ${r.color === "w" ? "White" : "Black"}${Number.isInteger(myR) ? ` (${myR})` : ""} · ${Math.ceil((r.moves?.length || 0) / 2)} moves</small></span>
+          <small>${r.rated ? "Rated" : "Casual"} · ${Math.ceil((r.moves?.length || 0) / 2)} moves${accOf(r) != null ? ` · <span class="gm-acc">${accOf(r)}%</span>` : ""}</small></span>
         <span class="gm-right">${delta}<small>${esc(when(r.t))}</small></span>
         <span class="gm-chev" aria-hidden="true">›</span>
       </button>

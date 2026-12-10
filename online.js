@@ -1851,6 +1851,13 @@ async function action(a) {
     if (to < 0) return;
     S.lastTbAt = Date.now();
     write({ tbOffer: { by: uid, color: S.me, to } });
+    if (matchMedia("(max-width: 1050px)").matches) {
+      const bw = document.querySelector("#play .board-wrap");
+      if (bw) {
+        bw.style.scrollMarginTop = "64px";
+        bw.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }
   } else if (a === "tbaccept") {
     const o = d.tbOffer;
     const n = S.moves.length;

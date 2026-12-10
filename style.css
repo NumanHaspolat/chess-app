@@ -9589,11 +9589,13 @@ button.nav-group-btn:hover,
   cursor: pointer;
   line-height: 1;
 }
-.ol-pop button[data-ol="accept"] {
+.ol-pop button[data-ol="accept"],
+.ol-pop button[data-ol="tbaccept"] {
   border-color: #5fbf7a;
   color: #7fe09a;
 }
-.ol-pop button[data-ol="decline"] {
+.ol-pop button[data-ol="decline"],
+.ol-pop button[data-ol="tbdecline"] {
   border-color: #e5534b;
   color: #ff8a80;
 }

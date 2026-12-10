@@ -53,6 +53,7 @@ const firebaseConfig = {
 };
 
 const DRAW_COOLDOWN = 45000; // ms between two draw offers from the same player
+const TAKEBACK_COOLDOWN = 30000;
 const LAST_KEY = "chexel-online-last"; // not synced to the account on purpose
 const NAME_KEY = "chexel-online-name";
 const PREF_KEY = "chexel-online-prefs";
@@ -402,6 +403,7 @@ function afterMove(move) {
     clk: S.clk,
     lastAt: serverTimestamp(),
     drawOffer: null,
+    tbOffer: null,
   };
   const res = resultOf(g);
   if (res)
@@ -516,6 +518,22 @@ function drawWait() {
     ? Math.max(0, DRAW_COOLDOWN - (Date.now() - S.lastOfferAt))
     : 0;
 }
+
+function tbState() {
+  const d = S.doc;
+  const mine = !!d?.tbOffer && d.tbOffer.by === uid;
+  const myN = S.moves.filter((_, i) => i % 2 === (S.me === "w" ? 0 : 1)).length;
+  const wait = S.lastTbAt
+    ? Math.max(0, TAKEBACK_COOLDOWN - (Date.now() - S.lastTbAt))
+    : 0;
+  const label = mine
+    ? "Take back requested"
+    : wait > 0
+      ? `Take back (${Math.ceil(wait / 1000)}s)`
+      : "Take back";
+  return { mine, wait, off: mine || myN < 1 || wait > 0, label };
+}
+
 function tick() {
   if (!S.doc) return;
   const st = $("ol-search-t");
@@ -541,6 +559,15 @@ function tick() {
     if (db_.dataset.src !== label) {
       db_.dataset.src = label;
       db_.textContent = label;
+    }
+  }
+  const tb_ = panel?.querySelector('[data-ol="takeback"]');
+  if (tb_) {
+    const t = tbState();
+    tb_.disabled = t.off;
+    if (tb_.dataset.src !== t.label) {
+      tb_.dataset.src = t.label;
+      tb_.textContent = t.label;
     }
   }
   if (S.doc.status === "active" && S.moves.length >= 0) {
@@ -589,6 +616,9 @@ function onSnap(snap) {
   const prevLen = S.moves.length;
   S.doc = d;
   const moves = Array.isArray(d.moves) ? d.moves : [];
+  if (prev?.tbOffer?.by === uid && !d.tbOffer && moves.length === prevLen)
+    toast({ title: "Take back declined", text: "", kind: "info" });
+  if (moves.length < prevLen) S.premoves = [];
 
   // who am I?
   S.me =
@@ -1545,7 +1575,7 @@ function renderWaiting() {
 }
 
 // small notice on the board itself, so nobody has to scroll to answer a draw offer
-function paintOffer(name) {
+function paintOffer(name, kind = "draw") {
   const wrap = document.querySelector("#play .board-row");
   if (!wrap) return;
   let pop = wrap.querySelector(".ol-pop");
@@ -1563,7 +1593,9 @@ function paintOffer(name) {
     });
     wrap.appendChild(pop);
   }
-  pop.innerHTML = `<span><b>${esc(name)}</b> <span>offers a draw</span></span><button type="button" data-ol="accept" aria-label="Accept">✓</button><button type="button" data-ol="decline" aria-label="Decline">✕</button>`;
+  const yes = kind === "tb" ? "tbaccept" : "accept";
+  const no = kind === "tb" ? "tbdecline" : "decline";
+  pop.innerHTML = `<span><b>${esc(name)}</b> <span>${kind === "tb" ? "asks to take back a move" : "offers a draw"}</span></span><button type="button" data-ol="${yes}" aria-label="Accept">✓</button><button type="button" data-ol="${no}" aria-label="Decline">✕</button>`;
 }
 
 // One source for the rematch button, so the result pop-up and the side panel always say the same.
@@ -1626,6 +1658,8 @@ function renderGame(d) {
   const early = S.moves.length < 2;
   const offerFromOpp = !over && S.me && d.drawOffer && d.drawOffer !== S.me;
   const offerMine = !over && S.me && d.drawOffer === S.me;
+  const tbFromOpp = !over && S.me && d.tbOffer && d.tbOffer.by !== uid;
+  const tb = tbState();
   const turn = S.moves.length % 2 === 0 ? "w" : "b";
   const card = (c, label) => {
     const p = d.players?.[c];
@@ -1643,7 +1677,7 @@ function renderGame(d) {
   if (S.me && !over) {
     actions = `<div class="learn-controls ol-actions">
       ${early ? '<button type="button" data-ol="abort">Abort</button>' : `<button type="button" data-ol="draw" ${offerMine ? "disabled" : ""}>${offerMine ? "Draw offered" : "Offer draw"}</button>`}
-      <button type="button" data-ol="resign">Resign</button></div>`;
+      <button type="button" data-ol="takeback" ${tb.off ? "disabled" : ""}>${tb.label}</button><button type="button" data-ol="resign">Resign</button></div>`;
   }
   if (over) {
     const ru = rematchUi(d);
@@ -1652,7 +1686,10 @@ function renderGame(d) {
       <button type="button" data-ol="analyse">Analyse</button>
       <button type="button" data-ol="new">New game</button></div>`;
   }
-  paintOffer(offerFromOpp ? opp?.name || "Opponent" : null);
+  paintOffer(
+    offerFromOpp || tbFromOpp ? opp?.name || "Opponent" : null,
+    offerFromOpp ? "draw" : "tb",
+  );
   panel.innerHTML = `${head}
     <p class="ol-chips"><span class="ol-chip2">${esc(tcLabel(d.tc))}</span><span class="ol-chip2 cat-${catId(d.tc)}">${tcCategory(d.tc)}</span><span class="ol-chip2 ${gameMode(d) === "Rated" ? "rated" : ""}">${gameMode(d)}</span>${S.me ? "" : '<span class="ol-chip2">Spectating</span>'}</p>
     <p class="ol-result">${over ? esc(resultText()) : ""}</p>
@@ -1798,6 +1835,38 @@ async function action(a) {
     });
   } else if (a === "decline") {
     write({ drawOffer: null });
+  } else if (a === "takeback") {
+    const t = tbState();
+    if (t.mine || t.off) {
+      if (t.wait > 0)
+        toast({
+          title: "Too soon",
+          text: `You can ask again in ${Math.ceil(t.wait / 1000)}s.`,
+          kind: "info",
+        });
+      return;
+    }
+    const n = S.moves.length;
+    const to = sideToMove() === S.me ? n - 2 : n - 1; // back to my turn
+    if (to < 0) return;
+    S.lastTbAt = Date.now();
+    write({ tbOffer: { by: uid, color: S.me, to } });
+  } else if (a === "tbaccept") {
+    const o = d.tbOffer;
+    const n = S.moves.length;
+    if (!o || o.by === uid || o.to >= n || n - o.to > 2) return;
+    write({
+      moves: S.moves.slice(0, o.to),
+      clk: {
+        w: Math.round(Math.max(0, liveClock("w"))),
+        b: Math.round(Math.max(0, liveClock("b"))),
+      },
+      lastAt: serverTimestamp(),
+      tbOffer: null,
+      drawOffer: null,
+    });
+  } else if (a === "tbdecline") {
+    write({ tbOffer: null });
   } else if (a === "new") {
     resetToLobby();
   } else if (a === "analyse") {

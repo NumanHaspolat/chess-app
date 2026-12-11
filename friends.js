@@ -468,7 +468,7 @@ export function initFriends(api) {
       ${avatar(name, p.photo, st.state)}
       <div class="fr-who"><b class="pf-link" data-profile="${esc(o)}" data-pname="${esc(name)}">${esc(name)}</b>
         <small class="fr-st ${st.state}">${esc(st.text)}${!compact && sub ? ` · ${sub}` : ""}</small></div>
-      <div class="fr-acts">${inv}${compact ? "" : `<button type="button" class="fr-x" data-fr="remove" data-uid="${esc(o)}" aria-label="Remove friend" title="Remove friend">⋯</button>`}</div>
+      <div class="fr-acts">${inv}${compact ? "" : `<button type="button" class="fr-x" data-fr="remove" data-uid="${esc(o)}" aria-label="Remove friend" title="Remove friend">×</button>`}</div>
     </div>`;
   }
   function requestRow(o) {

@@ -11943,3 +11943,35 @@ html.pf-lock body {
 .fr-add input::placeholder {
   font-family: var(--font-pixel);
 }
+
+.fr-x {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  font-size: 0;
+  color: inherit;
+}
+.fr-x:not(.txt)::before,
+.fr-x:not(.txt)::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 11px;
+  height: 3px;
+  background: currentColor;
+  border-radius: 1px;
+}
+.fr-x:not(.txt)::before {
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+.fr-x:not(.txt)::after {
+  transform: translate(-50%, -50%) rotate(-45deg);
+}
+.fr-x.txt {
+  width: auto;
+  padding: 0 10px;
+  font-size: 0.8rem;
+  font-family: var(--font-pixel);
+}

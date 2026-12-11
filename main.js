@@ -2413,7 +2413,10 @@ async function reviewGame(
       s.accuracy = combineAccuracy(s.accs, s.weights);
     }
 
-    if (quiet) return { summary, total };
+    if (quiet) {
+      if (final) saveCachedReview(cacheKey, evals, deepCache);
+      return { summary, total };
+    }
 
     if (typeof analyseMainLine !== "undefined" && analyseMainLine) {
       analyseMainLine.classes = classes;
@@ -2486,8 +2489,8 @@ async function reviewGame(
   };
 
   // report first: the player can read it while the deep checks run
-  finish(toCheck.length === 0);
-  if (!toCheck.length) return;
+  const early = finish(toCheck.length === 0);
+  if (!toCheck.length) return quiet ? early : undefined;
 
   for (let n = 0; n < toCheck.length; n += BRILLIANT_BATCH) {
     if (runId !== reviewRunId) return;
@@ -2534,7 +2537,8 @@ async function reviewGame(
     );
   }
   if (runId !== reviewRunId) return;
-  finish(true);
+  const last = finish(true);
+  return quiet ? last : undefined;
 }
 
 function setText(id, value) {

@@ -11991,3 +11991,81 @@ html.pf-lock body {
 .ph-avatar em {
   z-index: 2;
 }
+
+.pf-head .pf-id {
+  flex: 1;
+  min-width: 0;
+}
+.pf-head .fr-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  margin-top: 14px;
+}
+.pf-head .fr-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-family: var(--font-pixel);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+.pf-head .fr-pill i {
+  width: 9px;
+  height: 9px;
+  flex: none;
+}
+.pf-head .fr-pill.online {
+  border-color: rgba(46, 168, 126, 0.5);
+}
+.pf-head .fr-btn {
+  min-height: 38px;
+  padding: 9px 18px;
+  border-radius: 12px;
+  font-family: var(--font-pixel);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+@media (max-width: 520px) {
+  .pf-head .fr-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .pf-head .fr-pill {
+    align-self: flex-start;
+  }
+  .pf-head .fr-btn {
+    width: 100%;
+  }
+}
+
+.pf-head .fr-row .fr-pill,
+.pf-head .fr-row .fr-btn {
+  box-sizing: border-box;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  font-family: var(--font-pixel);
+  font-size: 0.7rem;
+  line-height: 1;
+  border-radius: 99px;
+}
+
+.pf-head .fr-row .fr-pill {
+  margin-right: 9px;
+}
+.pf-head .fr-row .fr-btn {
+  margin-left: 0;
+}
+.pf-head .fr-row .fr-btn + .fr-btn {
+  margin-left: 8px;
+}

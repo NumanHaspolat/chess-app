@@ -1093,6 +1093,7 @@ async function createGame({
   color,
   seek = false,
   rated = false,
+  series = null,
 }) {
   await ready();
   const entry = await myEntry({ name, guest }, { base, inc });

@@ -12168,4 +12168,6 @@ html.pf-lock body {
   .fr-tiles {
     grid-template-columns: repeat(3, 1fr);
   }
+}.pf-x {
+padding-left: 0.17rem;
 }

@@ -11975,3 +11975,19 @@ html.pf-lock body {
   font-size: 0.8rem;
   font-family: var(--font-pixel);
 }
+
+.ph-avatar .ph-photo {
+  position: absolute;
+  inset: 7px;
+  width: calc(100% - 14px);
+  height: calc(100% - 14px);
+  border-radius: 50%;
+  object-fit: cover;
+  z-index: 1;
+}
+.ph-avatar:has(.ph-photo) span {
+  display: none;
+}
+.ph-avatar em {
+  z-index: 2;
+}

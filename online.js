@@ -2392,6 +2392,32 @@ export function initOnline(c) {
   } catch (e) {
     console.warn("[friends] init failed", e);
   }
+  // profile hero: show the account photo (Google) instead of the level glyph
+  try {
+    const hero = document.getElementById("profile-hero");
+    const heroPhoto = () => {
+      const av = hero?.querySelector(".ph-avatar");
+      const url = myPhoto();
+      if (!av || !url || av.querySelector(".ph-photo")) return;
+      const img = new Image();
+      img.className = "ph-photo";
+      img.alt = "";
+      img.referrerPolicy = "no-referrer";
+      img.onerror = () => img.remove();
+      img.src = url;
+      av.insertBefore(img, av.firstChild);
+    };
+    if (hero) {
+      new MutationObserver(heroPhoto).observe(hero, {
+        childList: true,
+        subtree: true,
+      });
+      window.addEventListener("hashchange", () => setTimeout(heroPhoto, 300));
+      setTimeout(heroPhoto, 1500);
+    }
+  } catch (e) {
+    console.warn("[hero photo] failed", e);
+  }
   // custom time control: remember it and un-highlight the presets
   panel.addEventListener("input", (e) => {
     if (e.target.id === "ol-name") {

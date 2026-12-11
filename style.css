@@ -12296,3 +12296,43 @@ html.pf-lock body {
 .fr-link.hot {
   color: #e0597a;
 }
+
+.ol-mini-cap {
+  margin-top: 8px;
+  font-size: 0.55rem;
+  opacity: 0.5;
+}
+.ol-mini-col .ol-mini-bar {
+  margin-top: 3px;
+}
+.ol-mini-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 12px;
+  margin-top: 10px;
+  font-size: 0.62rem;
+  opacity: 0.75;
+}
+.ol-mini-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.ol-mini-legend i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.ol-mini-legend i.g {
+  background: #2ea87e;
+}
+.ol-mini-legend i.y {
+  background: #d9a441;
+}
+.ol-mini-legend i.o {
+  background: #e8833a;
+}
+.ol-mini-legend i.r {
+  background: #e0597a;
+}

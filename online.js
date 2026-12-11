@@ -851,7 +851,8 @@ function miniCol(label, s, mine) {
     <strong>${acc}</strong><span>accuracy</span>
     <div class="ol-mini-ratio" title="Brilliant moves : blunders"><b class="bril">${s.brilliant}</b><em>:</em><b class="blun">${s.blunder}</b></div>
     <span>brilliant : blunder</span>
-    <div class="ol-mini-bar">${seg(pos, "g")}${seg(s.inaccuracy, "y")}${seg(s.mistake, "o")}${seg(s.blunder, "r")}</div>
+    <span class="ol-mini-cap">Move quality</span>
+    <div class="ol-mini-bar" title="Good moves ${pos} · Inaccuracies ${s.inaccuracy} · Mistakes ${s.mistake} · Blunders ${s.blunder}">${seg(pos, "g")}${seg(s.inaccuracy, "y")}${seg(s.mistake, "o")}${seg(s.blunder, "r")}</div>
     <small class="ol-mini-note">${s.inaccuracy} inaccuracies · ${s.mistake} mistakes</small>
   </div>`;
 }
@@ -913,7 +914,10 @@ async function miniReport() {
           S.me === c,
         ),
       )
-      .join("")}</div>`;
+      .join("")}</div>
+      <div class="ol-mini-legend">
+        <span><i class="g"></i>Good</span><span><i class="y"></i>Inaccuracy</span><span><i class="o"></i>Mistake</span><span><i class="r"></i>Blunder</span>
+      </div>`;
   } catch (e) {
     console.warn("[online] mini report failed", e);
     box.dataset.id = "";

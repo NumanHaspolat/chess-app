@@ -12360,3 +12360,17 @@ html.pf-lock body {
 .ol-mini-badge b {
   line-height: 1;
 }
+
+.ol-mini-col .ol-mini-badge {
+  font-size: 1.6rem;
+  text-transform: none;
+  letter-spacing: 0;
+  opacity: 1;
+}
+.ol-mini-col .ol-mini-badge img {
+  width: 1.2em;
+  height: 1.2em;
+}
+.ol-mini-col .ol-mini-badge b {
+  font-size: 1.6rem;
+}

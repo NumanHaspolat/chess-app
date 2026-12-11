@@ -855,7 +855,6 @@ function miniCol(label, s, mine) {
     </div>
     <span class="ol-mini-cap">Move quality</span>
     <div class="ol-mini-bar" title="Good moves ${pos} · Inaccuracies ${s.inaccuracy} · Mistakes ${s.mistake} · Blunders ${s.blunder}">${seg(pos, "g")}${seg(s.inaccuracy, "y")}${seg(s.mistake, "o")}${seg(s.blunder, "r")}</div>
-    <small class="ol-mini-note">${s.inaccuracy} inaccuracies · ${s.mistake} mistakes</small>
   </div>`;
 }
 async function miniReport() {

@@ -1121,21 +1121,18 @@ async function createGame({
   return id;
 }
 
-async function createInviteGame() {
+async function createInviteGame(o = {}) {
   const p = prefs();
   const nm = readName();
-  const rated = wantRated() && !nm.guest;
-  const id = await createGame({
-    ...nm,
-    base: p.base,
-    inc: p.inc,
-    color: p.color,
-    rated,
-  });
+  const base = o.base ?? p.base;
+  const inc = o.inc ?? p.inc;
+  const color = o.color ?? p.color;
+  const rated = (o.rated ?? wantRated()) && !nm.guest;
+  const id = await createGame({ ...nm, base, inc, color, rated });
   history.replaceState(null, "", `#online/${id}`);
   ctx.showPage("online");
   listen(id);
-  return { id, base: p.base, inc: p.inc, rated };
+  return { id, base, inc, rated };
 }
 
 async function joinGame(id, { name, guest }) {
@@ -2382,6 +2379,7 @@ export function initOnline(c) {
       myName: () => myName().name,
       busy: () => S.phase === "playing",
       createInvite: createInviteGame,
+      prefs: () => prefs(),
       openGame: (id) => {
         location.hash = `#online/${id}`;
       },

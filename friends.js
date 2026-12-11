@@ -352,7 +352,91 @@ export function initFriends(api) {
       }
     });
   }
-  function sendInvite(o) {
+
+  // ------------------------------------------------------------ invite picker (time control, rated, colour)
+  const PRESETS = [
+    [60, 0],
+    [120, 1],
+    [180, 0],
+    [180, 2],
+    [300, 0],
+    [600, 0],
+    [900, 10],
+    [1800, 0],
+  ];
+  const catName = (b, i) => {
+    const t = b + 40 * i;
+    return t < 180
+      ? "Bullet"
+      : t < 480
+        ? "Blitz"
+        : t < 1500
+          ? "Rapid"
+          : "Classic";
+  };
+  let pick = null;
+  function openPicker(o) {
+    if (needAccount()) return;
+    if (statusOf(o).state === "off") {
+      toast({
+        title: "Offline",
+        text: `${nameOf(o)} is not online right now.`,
+        kind: "info",
+      });
+      return;
+    }
+    const p = api.prefs?.() || {};
+    pick = {
+      o,
+      base: p.base >= 30 ? p.base : 300,
+      inc: p.inc >= 0 ? p.inc : 0,
+      rated: p.rated !== false,
+      color: p.color || "r",
+    };
+    paintPicker();
+  }
+  function closePicker() {
+    pick = null;
+    paintPicker();
+  }
+  function paintPicker() {
+    let el = document.getElementById("fr-pick");
+    if (!pick) return el?.remove();
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "fr-pick";
+      document.body.appendChild(el);
+    }
+    el.style.zIndex = String(
+      (window.__cxZ = Math.max(window.__cxZ || 5000, 5000) + 1),
+    );
+    const tiles = PRESETS.map(
+      ([b, i]) =>
+        `<button type="button" class="fr-tile${pick.base === b && pick.inc === i ? " on" : ""}" data-fr="tc" data-b="${b}" data-i="${i}"><b>${b / 60}+${i}</b><small>${catName(b, i)}</small></button>`,
+    ).join("");
+    const seg = (key, items) =>
+      `<div class="fr-seg">${items.map(([v, t]) => `<button type="button" class="${String(pick[key]) === String(v) ? "on" : ""}" data-fr="set" data-k="${key}" data-v="${v}">${t}</button>`).join("")}</div>`;
+    el.innerHTML = `<div class="fr-pick-card" role="dialog" aria-label="Invite to a game">
+      <button type="button" class="fr-x" data-fr="pick-close" aria-label="Close">×</button>
+      <h3>Invite ${esc(nameOf(pick.o))}</h3>
+      <label>Time control</label>
+      <div class="fr-tiles">${tiles}</div>
+      <label>Game type</label>
+      ${seg("rated", [
+        [1, "Rated"],
+        [0, "Casual"],
+      ])}
+      <label>You play</label>
+      ${seg("color", [
+        ["w", "White"],
+        ["r", "Random"],
+        ["b", "Black"],
+      ])}
+      <button type="button" class="fr-go wide" data-fr="send">Send invite · ${pick.base / 60}+${pick.inc}</button>
+    </div>`;
+  }
+
+  function sendInvite(o, opts) {
     if (needAccount()) return;
     if (statusOf(o).state === "off") {
       toast({
@@ -363,7 +447,7 @@ export function initFriends(api) {
       return;
     }
     return guard(`inv:${o}`, async () => {
-      const g = await api.createInvite(); // opens a waiting game (uses the lobby's time control)
+      const g = await api.createInvite(opts);
       if (!g) return;
       await setDoc(doc(db, "invites", o), {
         from: uid,
@@ -574,6 +658,7 @@ export function initFriends(api) {
 
   // ------------------------------------------------------------ events
   document.addEventListener("click", (e) => {
+    if (e.target.id === "fr-pick") return closePicker();
     const b = e.target.closest?.("[data-fr]");
     if (!b) return;
     e.preventDefault();
@@ -584,8 +669,26 @@ export function initFriends(api) {
     else if (a === "decline" || a === "cancel") drop(o);
     else if (a === "remove") {
       if (confirm(`Remove ${nameOf(o)} from your friends?`)) drop(o);
-    } else if (a === "invite") sendInvite(o);
-    else if (a === "play") answerInvite(true);
+    } else if (a === "invite") openPicker(o);
+    else if (a === "pick-close") closePicker();
+    else if (a === "tc") {
+      pick.base = +b.dataset.b;
+      pick.inc = +b.dataset.i;
+      paintPicker();
+    } else if (a === "set") {
+      pick[b.dataset.k] =
+        b.dataset.k === "rated" ? b.dataset.v === "1" : b.dataset.v;
+      paintPicker();
+    } else if (a === "send") {
+      const v = pick;
+      closePicker();
+      sendInvite(v.o, {
+        base: v.base,
+        inc: v.inc,
+        rated: v.rated,
+        color: v.color,
+      });
+    } else if (a === "play") answerInvite(true);
     else if (a === "nope") answerInvite(false);
     else if (a === "open") api.openFriends?.();
   });

@@ -2413,10 +2413,7 @@ async function reviewGame(
       s.accuracy = combineAccuracy(s.accs, s.weights);
     }
 
-    if (quiet) {
-      if (final) saveCachedReview(cacheKey, evals, deepCache);
-      return { summary, total };
-    }
+    if (quiet) return { summary, total };
 
     if (typeof analyseMainLine !== "undefined" && analyseMainLine) {
       analyseMainLine.classes = classes;

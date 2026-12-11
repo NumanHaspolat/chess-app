@@ -12188,6 +12188,7 @@ html.pf-lock body {
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.1);
   text-align: center;
+  margin-bottom: 1rem;
 }
 .ol-mini-cols {
   display: grid;
@@ -12335,4 +12336,27 @@ html.pf-lock body {
 }
 .ol-mini-legend i.r {
   background: #e0597a;
+}
+
+.ol-mini-ratio {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 6px;
+}
+.ol-mini-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 1.2rem;
+  line-height: 1;
+}
+.ol-mini-badge img {
+  width: 1.3em;
+  height: 1.3em;
+  object-fit: contain;
+}
+.ol-mini-badge b {
+  line-height: 1;
 }

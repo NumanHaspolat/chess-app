@@ -12575,7 +12575,8 @@ html.pf-lock body {
   background: rgba(255, 255, 255, 0.08);
   color: inherit;
   font-size: 1.2rem;
-  line-height: 1;
+  line-height: 0.7;
+  padding-left: 0.7rem;
   cursor: pointer;
 }
 .oc-list {
@@ -12686,5 +12687,29 @@ html.pf-lock body {
     height: min(calc(var(--oc-vh, 100dvh) * 0.72), 560px);
     border-radius: 18px 18px 0 0;
     padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+.oc-btn {
+  right: auto;
+  left: 18px;
+}
+.oc-peek {
+  right: auto;
+  left: 62px;
+  border-radius: 14px 14px 14px 4px;
+}
+.oc-sheet {
+  right: auto;
+  left: 18px;
+}
+@media (max-width: 800px) {
+  .oc-btn {
+    right: auto;
+    left: 14px;
+  }
+  .oc-sheet {
+    left: 0;
+    right: 0;
   }
 }

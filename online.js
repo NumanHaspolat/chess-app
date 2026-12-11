@@ -850,9 +850,9 @@ function miniCol(label, s, mine) {
     <small class="ol-mini-name">${esc(label)}</small>
     <strong>${acc}</strong><span>accuracy</span>
     <div class="ol-mini-ratio">
-      <span class="ol-mini-badge" title="Brilliant moves">...</span>
+      <span class="ol-mini-badge" title="Brilliant moves"><img src="./assets/badges/brilliant.png" alt="Brilliant" /><b class="bril">${s.brilliant}</b></span>
       <em class="ol-mini-sep">-</em>
-      <span class="ol-mini-badge" title="Blunders">...</span>
+      <span class="ol-mini-badge" title="Blunders"><img src="./assets/badges/blunder.png" alt="Blunder" /><b class="blun">${s.blunder}</b></span>
     </div>
     <span class="ol-mini-cap">Move quality</span>
     <div class="ol-mini-bar" title="Good moves ${pos} · Inaccuracies ${s.inaccuracy} · Mistakes ${s.mistake} · Blunders ${s.blunder}">${seg(pos, "g")}${seg(s.inaccuracy, "y")}${seg(s.mistake, "o")}${seg(s.blunder, "r")}</div>

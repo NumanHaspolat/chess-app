@@ -827,6 +827,91 @@ function resultText() {
 }
 const esc2 = (s) => String(s);
 
+// ---- mini report: accuracy, brilliant and blunder counts of both players, shown under the result
+const MINI_KEYS = [
+  "brilliant",
+  "great",
+  "excellent",
+  "best",
+  "good",
+  "inaccuracy",
+  "mistake",
+  "blunder",
+];
+function miniCol(label, s, mine) {
+  const n = MINI_KEYS.reduce((a, k) => a + (s[k] || 0), 0) || 1;
+  const pos = s.brilliant + s.great + s.excellent + s.best + s.good;
+  const seg = (v, c) =>
+    v
+      ? `<i class="${c}" style="width:${((v / n) * 100).toFixed(1)}%"></i>`
+      : "";
+  const acc = s.accuracy == null ? "--" : `${s.accuracy.toFixed(1)}%`;
+  const clean = Math.round(((n - s.mistake - s.blunder) / n) * 100);
+  return `<div class="ol-mini-col${mine ? " me" : ""}">
+    <small class="ol-mini-name">${esc(label)}</small>
+    <strong>${acc}</strong><span>accuracy</span>
+    <div class="ol-mini-ratio" title="Brilliant moves : blunders"><b class="bril">${s.brilliant}</b><em>:</em><b class="blun">${s.blunder}</b></div>
+    <span>brilliant : blunder</span>
+    <div class="ol-mini-bar">${seg(pos, "g")}${seg(s.inaccuracy, "y")}${seg(s.mistake, "o")}${seg(s.blunder, "r")}</div>
+    <small class="ol-mini-note">${clean}% clean · ${s.mistake} mistake${s.mistake === 1 ? "" : "s"}</small>
+  </div>`;
+}
+async function miniReport() {
+  const box = overlay?.querySelector(".ol-mini");
+  const d = S.doc;
+  if (!box) return;
+  const id = S.id;
+  if (
+    !d ||
+    d.status !== "over" ||
+    !ctx.review ||
+    (d.moves?.length || 0) < 6 ||
+    d.reason === "aborted" ||
+    d.reason === "cancelled"
+  ) {
+    box.hidden = true;
+    return;
+  }
+  if (box.dataset.id === id) return;
+  box.dataset.id = id;
+  box.hidden = false;
+  box.innerHTML = `<div class="ol-mini-load"><i></i> Checking the game…</div>`;
+  try {
+    const ch = new ctx.Chess();
+    const san = [];
+    for (const u of d.moves.slice(0, 400)) {
+      const m = ch.move({
+        from: u.slice(0, 2),
+        to: u.slice(2, 4),
+        promotion: u[4],
+      });
+      if (!m) break;
+      san.push(m.san);
+    }
+    const r = await ctx.review(san);
+    if (S.id !== id || !overlay?.contains(box)) return;
+    if (!r) {
+      box.dataset.id = "";
+      box.hidden = true;
+      return;
+    }
+    const nm = (c) => d.players?.[c]?.name || (c === "w" ? "White" : "Black");
+    const order = S.me ? [S.me, other(S.me)] : ["w", "b"];
+    box.innerHTML = `<div class="ol-mini-cols">${order
+      .map((c) =>
+        miniCol(
+          S.me ? (c === S.me ? "You" : nm(c)) : nm(c),
+          r.summary[c],
+          S.me === c,
+        ),
+      )
+      .join("")}</div>`;
+  } catch (e) {
+    console.warn("[online] mini report failed", e);
+    box.hidden = true;
+  }
+}
+
 function showResult() {
   const d = S.doc;
   if (!d || !overlay) return;
@@ -859,6 +944,7 @@ function showResult() {
       confetti({ count: 110 });
     }
   }, 700);
+  miniReport();
 }
 
 // ------------------------------------------------------------------ rating
@@ -2466,7 +2552,7 @@ export function initOnline(c) {
   overlay.hidden = true;
   overlay.style.background = "rgba(0, 0, 0, 0.20)"; // light dim: the ratings next to the names stay easy to see
   overlay.innerHTML = `<div class="drill-complete-card bot-result-card"><div class="bot-result-icon ol-r-icon"></div>
-    <h2 class="ol-r-title"></h2><p class="ol-r-text"></p><p class="ol-r-rating" hidden></p><p class="ol-r-rm ol-rating-line" hidden></p>
+    <h2 class="ol-r-title"></h2><p class="ol-r-text"></p><p class="ol-r-rating" hidden></p><p class="ol-r-rm ol-rating-line" hidden></p><div class="ol-mini" hidden></div>
     <div class="drill-complete-buttons"><button type="button" data-ol="rematch">Rematch</button><button type="button" data-ol="analyse">Analyse</button><button type="button" data-ol="close">Close</button></div></div>`;
   wrap?.appendChild(overlay);
   overlay.addEventListener("click", (e) => {

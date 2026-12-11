@@ -2112,45 +2112,56 @@ async function reviewGame(
   whitePlayer = "",
   blackPlayer = "",
   targetUsername = "",
+  quiet = false,
 ) {
-  const reportPanel = document.getElementById("analyse-game-report");
-  const progressBox = document.getElementById("analyse-progress-box");
-  const reportContent = document.getElementById("analyse-report-content");
-  const progressText = document.getElementById("analyse-progress-text");
+  const reportPanel = quiet
+    ? null
+    : document.getElementById("analyse-game-report");
+  const progressBox = quiet
+    ? null
+    : document.getElementById("analyse-progress-box");
+  const reportContent = quiet
+    ? null
+    : document.getElementById("analyse-report-content");
+  const progressText = quiet
+    ? null
+    : document.getElementById("analyse-progress-text");
 
-  document.querySelectorAll(".report-you-badge").forEach((el) => el.remove());
+  if (!quiet) {
+    document.querySelectorAll(".report-you-badge").forEach((el) => el.remove());
 
-  setText("analyse-white-accuracy", "--%");
-  setText("analyse-black-accuracy", "--%");
-  [
-    "brilliant",
-    "best",
-    "great",
-    "excellent",
-    "good",
-    "inaccuracies",
-    "mistakes",
-    "blunders",
-  ].forEach((key) => {
-    setText(`analyse-white-${key}`, "0");
-    setText(`analyse-black-${key}`, "0");
-  });
+    setText("analyse-white-accuracy", "--%");
+    setText("analyse-black-accuracy", "--%");
+    [
+      "brilliant",
+      "best",
+      "great",
+      "excellent",
+      "good",
+      "inaccuracies",
+      "mistakes",
+      "blunders",
+    ].forEach((key) => {
+      setText(`analyse-white-${key}`, "0");
+      setText(`analyse-black-${key}`, "0");
+    });
 
-  const gamesContainer =
-    document.getElementById("analyse-games-list") ||
-    document.querySelector(".analyse-games-container");
-  if (gamesContainer) gamesContainer.style.display = "none";
+    const gamesContainer =
+      document.getElementById("analyse-games-list") ||
+      document.querySelector(".analyse-games-container");
+    if (gamesContainer) gamesContainer.style.display = "none";
 
-  if (reportPanel) reportPanel.hidden = false;
-  if (progressBox) progressBox.style.display = "flex";
-  if (reportContent) reportContent.style.display = "none";
-  if (progressText) progressText.textContent = "Analyzing game... (0%)";
+    if (reportPanel) reportPanel.hidden = false;
+    if (progressBox) progressBox.style.display = "flex";
+    if (reportContent) reportContent.style.display = "none";
+    if (progressText) progressText.textContent = "Analyzing game... (0%)";
 
-  // Analiz yüklenirken ekran spinner'a kayar (PC, tablet, telefon)
-  if (progressBox) {
-    requestAnimationFrame(() =>
-      progressBox.scrollIntoView({ behavior: "smooth", block: "center" }),
-    );
+    // Analiz yüklenirken ekran spinner'a kayar (PC, tablet, telefon)
+    if (progressBox) {
+      requestAnimationFrame(() =>
+        progressBox.scrollIntoView({ behavior: "smooth", block: "center" }),
+      );
+    }
   }
 
   const chess = new Chess();
@@ -2401,6 +2412,8 @@ async function reviewGame(
       const s = summary[color];
       s.accuracy = combineAccuracy(s.accs, s.weights);
     }
+
+    if (quiet) return { summary, total };
 
     if (typeof analyseMainLine !== "undefined" && analyseMainLine) {
       analyseMainLine.classes = classes;
@@ -8935,6 +8948,7 @@ try {
       history.replaceState(null, "", "#analyse");
       loadAnalyseGame(pgn, orient, white, black, you);
     },
+    review: (sanMoves) => reviewGame(sanMoves, ++reviewRunId, "", "", "", true),
   });
 } catch (e) {
   console.warn("[online] init failed", e);

@@ -13,6 +13,7 @@ import { ratingChipsHtml, mountStats, analysisSummary } from "./stats.js";
 import { qrSvg } from "./src/qr.js";
 import { initGames } from "./games.js";
 import { initProfileView } from "./profile-view.js";
+import { initFriends, refreshFriends } from "./friends.js";
 import { initPublicProfile } from "./public-profile.js";
 import { toast } from "./src/toast.js";
 import {
@@ -1119,6 +1120,23 @@ async function createGame({
   return id;
 }
 
+async function createInviteGame() {
+  const p = prefs();
+  const nm = readName();
+  const rated = wantRated() && !nm.guest;
+  const id = await createGame({
+    ...nm,
+    base: p.base,
+    inc: p.inc,
+    color: p.color,
+    rated,
+  });
+  history.replaceState(null, "", `#online/${id}`);
+  ctx.showPage("online");
+  listen(id);
+  return { id, base: p.base, inc: p.inc, rated };
+}
+
 async function joinGame(id, { name, guest }) {
   await ready();
   if (!guest) await loadMyRating();
@@ -1530,8 +1548,10 @@ function renderLobby() {
     </div>
     ${ratedBlock(p)}
     ${colors}
-    ${action}`;
+    ${action}
+    <div data-friends-compact></div>`;
   paintPreview();
+  refreshFriends();
 }
 
 function renderJoin() {
@@ -2352,6 +2372,25 @@ export function initOnline(c) {
     });
   } catch (e) {
     console.warn("[games] init failed", e);
+  }
+  try {
+    initFriends({
+      getDb: () => db,
+      ready,
+      signedIn: () => !!realUser(),
+      myName: () => myName().name,
+      busy: () => S.phase === "playing",
+      createInvite: createInviteGame,
+      openGame: (id) => {
+        location.hash = `#online/${id}`;
+      },
+      openFriends: () =>
+        document
+          .querySelector('#profile .profile-tab[data-tab="friends"]')
+          ?.click(),
+    });
+  } catch (e) {
+    console.warn("[friends] init failed", e);
   }
   // custom time control: remember it and un-highlight the presets
   panel.addEventListener("input", (e) => {

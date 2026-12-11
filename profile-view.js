@@ -5,6 +5,7 @@
 import { createGames } from "./games.js";
 import { ALL_BADGES } from "./src/progress.js";
 import { ratingChipsHtml, mountStats } from "./stats.js";
+import { friendSlot, refreshFriends } from "./friends.js";
 import {
   initializeApp,
   getApps,
@@ -281,6 +282,15 @@ export function initProfileView(api) {
       overlay.querySelector(".pf-head").innerHTML =
         `${avatar(name, p?.photo, "big")}<div class="pf-id"><h2>${esc(name)}</h2>
         <p class="pf-sub">${p ? `<span class="pf-lvl">Level ${p.level}</span> · ${esc(p.title || "")} · ${p.xp} XP` : "No profile summary yet"}</p></div>`;
+      {
+        const pf = overlay.querySelector(".pf-head .pf-id");
+        if (pf)
+          pf.insertAdjacentHTML(
+            "beforeend",
+            `<div class="fr-row">${friendSlot(uid, name)}</div>`,
+          );
+        refreshFriends();
+      }
       overlay.querySelector(".pf-rt").innerHTML = ratingChipsHtml(R);
       stats.setAnalysis(p?.stats?.analysis || null);
       const st = p?.stats;

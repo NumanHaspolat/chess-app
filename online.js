@@ -846,14 +846,13 @@ function miniCol(label, s, mine) {
       ? `<i class="${c}" style="width:${((v / n) * 100).toFixed(1)}%"></i>`
       : "";
   const acc = s.accuracy == null ? "--" : `${s.accuracy.toFixed(1)}%`;
-  const clean = Math.round(((n - s.mistake - s.blunder) / n) * 100);
   return `<div class="ol-mini-col${mine ? " me" : ""}">
     <small class="ol-mini-name">${esc(label)}</small>
     <strong>${acc}</strong><span>accuracy</span>
     <div class="ol-mini-ratio" title="Brilliant moves : blunders"><b class="bril">${s.brilliant}</b><em>:</em><b class="blun">${s.blunder}</b></div>
     <span>brilliant : blunder</span>
     <div class="ol-mini-bar">${seg(pos, "g")}${seg(s.inaccuracy, "y")}${seg(s.mistake, "o")}${seg(s.blunder, "r")}</div>
-    <small class="ol-mini-note">${clean}% clean · ${s.mistake} mistake${s.mistake === 1 ? "" : "s"}</small>
+    <small class="ol-mini-note">${s.inaccuracy} inaccuracies · ${s.mistake} mistakes</small>
   </div>`;
 }
 async function miniReport() {

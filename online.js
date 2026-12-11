@@ -14,6 +14,7 @@ import { qrSvg } from "./src/qr.js";
 import { initGames } from "./games.js";
 import { initProfileView } from "./profile-view.js";
 import { initFriends, refreshFriends } from "./friends.js";
+import { confetti, checkPeak } from "./celebrate.js";
 import { initPublicProfile } from "./public-profile.js";
 import { toast } from "./src/toast.js";
 import {
@@ -853,6 +854,10 @@ function showResult() {
   paintRating();
   setTimeout(() => {
     if (S.phase === "over" && pageOpen) overlay.hidden = false;
+    if (outcome === "w" && S.confettiId !== S.id) {
+      S.confettiId = S.id;
+      confetti({ count: 110 });
+    }
   }, 700);
 }
 
@@ -1004,6 +1009,7 @@ async function applyRating() {
   S.applying = true;
   const id = S.id;
   const me = S.me;
+  let gained = null;
   try {
     await ready();
     await runTransaction(db, async (tx) => {
@@ -1026,6 +1032,7 @@ async function applyRating() {
         cur.rating + eloDelta(cur, { rating: opp.rating ?? 1500 }, score);
       next = Math.max(R_FLOOR, next);
       const delta = next - cur.rating;
+      gained = { cat, rating: next, games: cur.games + 1 };
       const nm = g.players[me].name;
       tx.set(ratingRef(uid, cat), {
         rating: next,
@@ -1045,6 +1052,19 @@ async function applyRating() {
       tx.update(gameRef(id), { [`applied.${uid}`]: { d: delta, r: next } });
     });
     await loadMyRating(true);
+    if (
+      gained &&
+      gained.games >= PLACEMENT &&
+      checkPeak(gained.cat, gained.rating)
+    ) {
+      S.peak = id;
+      confetti({ count: 220, power: 1.15 });
+      toast({
+        title: "New peak!",
+        text: `Your highest ${gained.cat === "classical" ? "Classic" : gained.cat} rating: ${gained.rating}`,
+        kind: "info",
+      });
+    }
   } catch (e) {
     console.warn("[online] rating update failed", e?.code || e);
     S.ratingErr = true;
@@ -1059,7 +1079,8 @@ function ratingLineText() {
   if (!d || d.status !== "over" || !S.me) return "";
   if (d.reason === "aborted" || d.reason === "cancelled") return "";
   const a = d.applied?.[uid];
-  if (a) return `${a.d >= 0 ? "+" : "−"}${Math.abs(a.d)} → ${a.r}`;
+  if (a)
+    return `${a.d >= 0 ? "+" : "−"}${Math.abs(a.d)} → ${a.r}${S.peak === S.id && a.d > 0 ? " · New peak!" : ""}`;
   if (isRatedGame(d))
     return S.ratingErr ? "Rating could not be saved" : "Updating rating…";
   if (d.rated && (d.moves?.length || 0) < 2)

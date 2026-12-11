@@ -12089,7 +12089,6 @@ html.pf-lock body {
   background: var(--panel, #1d2230);
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
-  animation: frIn2 0.2s ease;
 }
 @keyframes frIn2 {
   from {
@@ -12168,6 +12167,16 @@ html.pf-lock body {
   .fr-tiles {
     grid-template-columns: repeat(3, 1fr);
   }
-}.pf-x {
-padding-left: 0.17rem;
+}
+.pf-x {
+  padding-left: 0.17rem;
+}
+
+#fr-pick {
+  animation: frFade 0.18s ease;
+}
+@keyframes frFade {
+  from {
+    opacity: 0;
+  }
 }

@@ -466,6 +466,26 @@ export function initFriends(api) {
     });
   }
 
+  let gameUnsub = null;
+  function watchInviteGame() {
+    gameUnsub?.();
+    gameUnsub = null;
+    if (!invite || !db) return;
+    const gid = invite.gameId;
+    gameUnsub = onSnapshot(
+      doc(db, "games", gid),
+      (s) => {
+        if (!invite || invite.gameId !== gid) return;
+        if (!s.exists() || s.data().status !== "waiting") {
+          invite = null;
+          paintInvite();
+          deleteDoc(doc(db, "invites", uid)).catch(() => {});
+        }
+      },
+      () => {},
+    );
+  }
+
   // ------------------------------------------------------------ incoming invite card
   function onInvite(snap) {
     if (!snap.exists()) {
@@ -524,6 +544,7 @@ export function initFriends(api) {
     const v = invite;
     invite = null;
     paintInvite();
+    closePicker();
     if (!v || !db) return;
     deleteDoc(doc(db, "invites", uid)).catch(() => {});
     if (!play) return;
@@ -535,6 +556,7 @@ export function initFriends(api) {
       });
       return;
     }
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     api.openGame(v.gameId);
   }
 
@@ -701,6 +723,7 @@ export function initFriends(api) {
     input.value = "";
     addByName(v);
   });
+  window.addEventListener("hashchange", closePicker);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) beat();
   });

@@ -1,5 +1,6 @@
 import { onLangChange } from "./src/i18n.js";
 import { initNavGroups } from "./src/nav-groups.js";
+import { saveGameAnalysis } from "./stats.js";
 import { initOnline } from "./online.js";
 import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.0.0/+esm";
 import { createPieceEl, preloadPieces } from "./src/pieces.js";
@@ -2429,6 +2430,18 @@ async function reviewGame(
         mistakes: mine.mistake || 0,
         blunders: mine.blunder || 0,
       });
+      if (targetUsername)
+        saveGameAnalysis(
+          sanMoves.join(" "),
+          moves.map((mv, i) => ({
+            color: mv.color,
+            cls: results[i].cls,
+            acc: moveAccuracy(results[i].loss),
+            fen: mv.fenBefore,
+          })),
+          analyseOrientation,
+          summary[analyseOrientation]?.accuracy,
+        );
     }
 
     renderAnalyseReport({
@@ -8901,6 +8914,7 @@ try {
   online = initOnline({
     game,
     Chess,
+    openingOf: (san) => openingBook?.find(san, Chess) || null,
     statusEl,
     createPieceEl,
     getOrientation: () => orientation,

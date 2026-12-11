@@ -4,6 +4,7 @@
 // Settings and private data are never part of it.
 import { createGames } from "./games.js";
 import { ALL_BADGES } from "./src/progress.js";
+import { ratingChipsHtml, mountStats } from "./stats.js";
 import {
   initializeApp,
   getApps,
@@ -198,11 +199,13 @@ export function initProfileView(api) {
       <div class="pf-chips"></div>
       <div class="pf-tabs" role="tablist">
         <button type="button" class="pf-tab on" data-pf="games">Games</button>
+        <button type="button" class="pf-tab" data-pf="stats">Stats</button>
         <button type="button" class="pf-tab" data-pf="openings">Openings</button>
         <button type="button" class="pf-tab" data-pf="puzzles">Puzzles</button>
         <button type="button" class="pf-tab" data-pf="achievements">★ Achievements</button>
       </div>
       <div class="pf-pane" data-pf-pane="games"></div>
+      <div class="pf-pane" data-pf-pane="stats" hidden></div>
       <div class="pf-pane" data-pf-pane="openings" hidden></div>
       <div class="pf-pane" data-pf-pane="puzzles" hidden></div>
       <div class="pf-pane" data-pf-pane="achievements" hidden></div>
@@ -222,6 +225,7 @@ export function initProfileView(api) {
       overlay
         .querySelectorAll(".pf-pane")
         .forEach((p) => (p.hidden = p.dataset.pfPane !== t.dataset.pf));
+      if (t.dataset.pf === "stats") stats.load();
       t.scrollIntoView({
         inline: "center",
         block: "nearest",
@@ -249,13 +253,19 @@ export function initProfileView(api) {
           more: snap.size === n,
         };
       },
-      analyse: (...a) => {
+      analyse: (pgn, orient, white, black) => {
         close();
-        api.analyse(...a);
+        api.analyse(pgn, orient, white, black, "");
       },
     };
     games = createGames(gRoot, gApi, { readonly: true });
     games.load();
+    const stats = mountStats(overlay.querySelector('[data-pf-pane="stats"]'), {
+      Chess: api.Chess,
+      openingOf: api.openingOf,
+      analysis: null,
+      load: async () => (await gApi.list(null, 200)).rows,
+    });
 
     // summary + ratings
     try {
@@ -271,13 +281,8 @@ export function initProfileView(api) {
       overlay.querySelector(".pf-head").innerHTML =
         `${avatar(name, p?.photo, "big")}<div class="pf-id"><h2>${esc(name)}</h2>
         <p class="pf-sub">${p ? `<span class="pf-lvl">Level ${p.level}</span> · ${esc(p.title || "")} · ${p.xp} XP` : "No profile summary yet"}</p></div>`;
-      overlay.querySelector(".pf-rt").innerHTML = SPEEDS.map(([id, label]) => {
-        const r = R[id];
-        const tag = r
-          ? `${r.rating}${(r.games || 0) < PLACEMENT ? "?" : ""}`
-          : "1500?";
-        return `<span class="pf-r cat-${id}"><small>${label}</small><b>${tag}</b></span>`;
-      }).join("");
+      overlay.querySelector(".pf-rt").innerHTML = ratingChipsHtml(R);
+      stats.setAnalysis(p?.stats?.analysis || null);
       const st = p?.stats;
       overlay.querySelector(".pf-chips").innerHTML = st
         ? `<span class="pf-chip brill"><b>!!</b> ${st.brilliant || 0} brilliant moves</span>`

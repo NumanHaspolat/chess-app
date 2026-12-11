@@ -4,6 +4,7 @@
 // Settings, e-mail, backups and move-level data are never included. Rules: public read, owner write.
 import { onCloudChange, getNick, nickFailed } from "./src/cloud.js";
 import { snapshot } from "./src/progress.js";
+import { analysisSummary } from "./stats.js";
 import {
   initializeApp,
   getApps,
@@ -80,6 +81,7 @@ function collect() {
       brilliant: Number(snap.counts?.brilliant) || 0,
       reviews: Number(snap.counts?.reviews) || 0,
       accuracy: Number(snap.counts?.bestAccuracy) || 0,
+      analysis: analysisSummary() || null,
     },
     puzzle: {
       rating,

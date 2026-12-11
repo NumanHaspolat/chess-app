@@ -1266,8 +1266,10 @@
         </div>
       </section>
 
+      <div id="profile-online-ratings" class="pf-rt" hidden></div>
       <div class="profile-tabs" role="tablist">
         <button class="profile-tab" data-tab="games" role="tab">Games</button>
+        <button class="profile-tab" data-tab="stats" role="tab">Stats</button>
         <button class="profile-tab active" data-tab="openings" role="tab">
           Openings
         </button>
@@ -1417,6 +1419,9 @@
       <!-- GAMES (online game history, filled by games.js) -->
       <div class="profile-pane" data-pane="games" hidden>
         <div id="games-root" class="games-root"></div>
+      </div>
+      <div class="profile-pane" data-pane="stats" hidden>
+        <div id="stats-root" class="st-root"></div>
       </div>
 
       <!-- ACHIEVEMENTS -->

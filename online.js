@@ -9,6 +9,7 @@
 //    calls the small API returned by initOnline(); the legality of every move is checked by chess.js.
 //  - Clocks: each player's browser measures its own thinking time and writes the remaining time with the move.
 import { getNick, currentUser } from "./src/cloud.js";
+import { ratingChipsHtml, mountStats, analysisSummary } from "./stats.js";
 import { qrSvg } from "./src/qr.js";
 import { initGames } from "./games.js";
 import { initProfileView } from "./profile-view.js";
@@ -2282,7 +2283,56 @@ export function initOnline(c) {
       Chess: c.Chess,
       analyse: (pgn, orient, white, black, you) =>
         c.analyse(pgn, orient, white, black, you),
+      openingOf: c.openingOf,
     });
+
+    try {
+      const profileEl = document.getElementById("profile");
+      const ratingsEl = document.getElementById("profile-online-ratings");
+      const statsRoot = document.getElementById("stats-root");
+      const statsPane = document.querySelector('[data-pane="stats"]');
+      const ownStats = statsRoot
+        ? mountStats(statsRoot, {
+            own: true,
+            Chess: c.Chess,
+            openingOf: c.openingOf,
+            analysis: () => analysisSummary(),
+            load: async () => (await histList(null, 200)).rows,
+          })
+        : null;
+      const paintOwnRatings = async () => {
+        if (!ratingsEl) return;
+        if (!realUser()) {
+          ratingsEl.hidden = true;
+          return;
+        }
+        try {
+          await ready();
+          const snap = await getDocs(collection(db, "ratings", uid, "cats"));
+          const R = {};
+          snap.forEach((x) => (R[x.id] = x.data()));
+          ratingsEl.innerHTML = ratingChipsHtml(R);
+          ratingsEl.hidden = false;
+        } catch (e) {
+          ratingsEl.hidden = true;
+          console.warn("[profile] ratings not loaded", e?.code || e);
+        }
+      };
+      const refresh = () => {
+        if (profileEl && !profileEl.hidden) paintOwnRatings();
+        if (statsPane && !statsPane.hidden && statsPane.offsetParent !== null)
+          ownStats?.load();
+      };
+      for (const el of [profileEl, statsPane])
+        if (el)
+          new MutationObserver(refresh).observe(el, {
+            attributes: true,
+            attributeFilter: ["hidden"],
+          });
+      refresh();
+    } catch (e) {
+      console.warn("[stats] init failed", e);
+    }
     initPublicProfile();
   } catch (e) {
     console.warn("[profile] init failed", e);

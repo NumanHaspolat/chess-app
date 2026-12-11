@@ -889,10 +889,19 @@ async function miniReport() {
       san.push(m.san);
     }
     const r = await ctx.review(san);
-    if (S.id !== id || !overlay?.contains(box)) return;
+    if (S.id !== id || !overlay?.contains(box)) {
+      console.warn("[mini report] result ignored", {
+        sameGame: S.id === id,
+        boxInDom: !!overlay?.contains(box),
+      });
+      return;
+    }
     if (!r) {
+      console.warn(
+        "[mini report] review returned nothing (cancelled or engine failed)",
+      );
       box.dataset.id = "";
-      box.hidden = true;
+      box.innerHTML = `<div class="ol-mini-load">Could not check this game. <button type="button" class="fr-link" data-ol-retry>Try again</button></div>`;
       return;
     }
     const nm = (c) => d.players?.[c]?.name || (c === "w" ? "White" : "Black");
@@ -908,9 +917,14 @@ async function miniReport() {
       .join("")}</div>`;
   } catch (e) {
     console.warn("[online] mini report failed", e);
-    box.hidden = true;
+    box.dataset.id = "";
+    box.innerHTML = `<div class="ol-mini-load">Could not check this game. <button type="button" class="fr-link" data-ol-retry>Try again</button></div>`;
   }
 }
+
+document.addEventListener("click", (e) => {
+  if (e.target.closest?.("[data-ol-retry]")) miniReport();
+});
 
 function showResult() {
   const d = S.doc;

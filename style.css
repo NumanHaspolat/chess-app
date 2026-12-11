@@ -12388,3 +12388,24 @@ html.pf-lock body {
 .ol-mini-ratio {
   gap: 10px;
 }
+
+.ol-mini-ratio {
+  gap: 4px;
+  max-width: 100%;
+  flex-wrap: nowrap;
+}
+.ol-mini-col .ol-mini-badge {
+  font-size: 1.25rem;
+  gap: 2px;
+  min-width: 0;
+}
+.ol-mini-col .ol-mini-badge b {
+  font-size: 1.25rem;
+}
+.ol-mini-col .ol-mini-badge img {
+  width: 1.1em;
+  height: 1.1em;
+}
+.ol-mini-col .ol-mini-sep {
+  font-size: 1.1rem;
+}

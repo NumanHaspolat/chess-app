@@ -16,6 +16,7 @@ import { initProfileView } from "./profile-view.js";
 import { initFriends, refreshFriends } from "./friends.js";
 import { confetti, checkPeak } from "./celebrate.js";
 import { initPublicProfile } from "./public-profile.js";
+import { initChat } from "./chat.js";
 import { toast } from "./src/toast.js";
 import {
   initializeApp,
@@ -102,6 +103,7 @@ const nearest = (arr, v) =>
   arr.reduce((b, x, i) => (Math.abs(x - v) < Math.abs(arr[b] - v) ? i : b), 0);
 
 let ctx = null;
+let chatApi = null;
 let db = null;
 let auth = null;
 let uid = null;
@@ -1548,6 +1550,7 @@ function savePrefs(p) {
 
 function renderPanel() {
   if (!panel) return;
+  chatApi?.sync();
   panel.hidden = !pageOpen;
   if (!pageOpen) return watchOpen(false);
   const d = S.doc;
@@ -2397,6 +2400,7 @@ function leave() {
   if (S.phase === "over") resetToLobby(); // a finished game is not kept for later
   if (overlay) overlay.hidden = true;
   panel.hidden = true;
+  chatApi?.sync();
   document.querySelector("#play")?.classList.remove("online-on");
   ctx.game.reset();
   if (saved?.pgn) {
@@ -2514,6 +2518,22 @@ export function initOnline(c) {
           .querySelector('#profile .profile-tab[data-tab="friends"]')
           ?.click(),
     });
+    try {
+      chatApi = initChat({
+        getDb: () => db,
+        getUid: () => uid,
+        gameId: () => S.id,
+        active: () =>
+          pageOpen &&
+          !!S.me &&
+          !!S.id &&
+          (S.phase === "playing" || S.phase === "over"),
+        oppName: () => S.doc?.players?.[other(S.me)]?.name || "opponent",
+        myName: () => S.doc?.players?.[S.me]?.name || "Player",
+      });
+    } catch (e) {
+      console.warn("[chat] init failed", e);
+    }
   } catch (e) {
     console.warn("[friends] init failed", e);
   }

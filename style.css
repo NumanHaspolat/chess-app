@@ -12374,3 +12374,17 @@ html.pf-lock body {
 .ol-mini-col .ol-mini-badge b {
   font-size: 1.6rem;
 }
+
+.ol-mini-col .ol-mini-badge {
+  gap: 2px;
+}
+
+.ol-mini-col .ol-mini-sep {
+  font-style: normal;
+  font-size: 1.4rem;
+  line-height: 1;
+  opacity: 0.5;
+}
+.ol-mini-ratio {
+  gap: 10px;
+}

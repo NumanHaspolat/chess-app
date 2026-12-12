@@ -12654,7 +12654,7 @@ html.pf-lock body {
 }
 /* Online: orta ekranda tahta tek başına üstte, altında Moves (sol) ve Play online (sağ) yan yana.
    749px ve altında mevcut tek sütun düzeni devam eder. */
-@media (min-width: 750px) and (max-width: 1050px) {
+@media (min-width: 750px) and (max-width: 850px) {
   main.app#play.online-on {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 16px;

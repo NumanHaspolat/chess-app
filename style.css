@@ -12682,3 +12682,15 @@ html.pf-lock body {
     grid-row: 3;
   }
 }
+
+@media (min-width: 425px) and (max-width: 800px) {
+  .oc-sheet {
+    left: 14px;
+    right: auto;
+    bottom: 14px;
+    width: min(380px, calc(100% - 28px));
+    height: min(calc(var(--oc-vh, 100dvh) * 0.7), 520px);
+    border-radius: 16px;
+    padding-bottom: 0;
+  }
+}

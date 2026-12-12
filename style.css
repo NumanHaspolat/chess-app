@@ -12410,67 +12410,6 @@ html.pf-lock body {
   font-size: 1.1rem;
 }
 
-/* ---- bottom navigation (phones) ---- */
-.bottom-nav {
-  display: none;
-}
-@media (max-width: 800px) {
-  .bottom-nav {
-    display: flex;
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 4000;
-    gap: 4px;
-    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
-    background: color-mix(in srgb, var(--panel, #1d2230) 94%, black);
-    border-top: 1px solid var(--panel-border, rgba(255, 255, 255, 0.12));
-    backdrop-filter: blur(8px);
-  }
-  body {
-    padding-bottom: calc(70px + env(safe-area-inset-bottom));
-  }
-  body.kbd .bottom-nav {
-    display: none;
-  }
-  body.kbd {
-    padding-bottom: 0;
-  }
-}
-.bn-item {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  padding: 6px 0 5px;
-  border: 0;
-  border-radius: 12px;
-  background: none;
-  color: var(--text-muted, #9aa3b2);
-  font-family: var(--font-pixel);
-  font-size: 0.6rem;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-.bn-item img {
-  width: 26px;
-  height: 26px;
-  opacity: 0.55;
-  transition:
-    transform 0.2s,
-    opacity 0.2s;
-}
-.bn-item.on {
-  color: var(--accent-strong);
-  background: color-mix(in srgb, var(--accent, #3fdef3) 14%, transparent);
-}
-.bn-item.on img {
-  opacity: 1;
-  transform: translateY(-2px) scale(1.08);
-}
-
 /* ---- game chat ---- */
 .oc-btn {
   position: fixed;
@@ -12711,5 +12650,35 @@ html.pf-lock body {
   .oc-sheet {
     left: 0;
     right: 0;
+  }
+}
+/* Online: orta ekranda tahta tek başına üstte, altında Moves (sol) ve Play online (sağ) yan yana.
+   749px ve altında mevcut tek sütun düzeni devam eder. */
+@media (min-width: 750px) and (max-width: 1050px) {
+  main.app#play.online-on {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 16px;
+  }
+  main.app#play.online-on > .board-section {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  main.app#play.online-on .board-wrap {
+    --size: max(240px, min(calc(100vw - 80px), calc(100svh - 150px), 640px));
+    width: 100%;
+    margin: 0 auto;
+  }
+  main.app#play.online-on > .moves-section {
+    grid-column: 1;
+    grid-row: 2;
+    align-self: stretch;
+  }
+  main.app#play.online-on > .learn-section:has(#online-panel:not([hidden])) {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  main.app#play.online-on > .analysis-panel {
+    grid-column: 1 / -1;
+    grid-row: 3;
   }
 }

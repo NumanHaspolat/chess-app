@@ -12993,6 +12993,9 @@ html.pf-lock body {
 }
 @media (max-width: 520px) {
   .pf-head .fr-row {
-    gap: 12px;
+    row-gap: 16px !important;
+  }
+  .pf-head .fr-row .fr-btn.rp {
+    margin-top: 6px !important;
   }
 }

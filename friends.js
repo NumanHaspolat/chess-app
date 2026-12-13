@@ -352,7 +352,6 @@ export function initFriends(api) {
       }
     });
   }
-
   // ------------------------------------------------------------ invite picker (time control, rated, colour)
   const PRESETS = [
     [60, 0],
@@ -447,7 +446,7 @@ export function initFriends(api) {
       return;
     }
     return guard(`inv:${o}`, async () => {
-      const g = await api.createInvite(opts);
+      const g = await api.createInvite(opts); // opens a waiting game (uses the lobby's time control)
       if (!g) return;
       await setDoc(doc(db, "invites", o), {
         from: uid,
@@ -466,6 +465,7 @@ export function initFriends(api) {
     });
   }
 
+  // ------------------------------------------------------------ incoming invite card
   let gameUnsub = null;
   function watchInviteGame() {
     gameUnsub?.();
@@ -485,16 +485,16 @@ export function initFriends(api) {
       () => {},
     );
   }
-
-  // ------------------------------------------------------------ incoming invite card
   function onInvite(snap) {
     if (!snap.exists()) {
+      gameUnsub?.();
       invite = null;
       return paintInvite();
     }
     const v = snap.data();
     invite = { ...v, t: v.t?.toMillis?.() || Date.now() };
     paintInvite();
+    watchInviteGame();
     if (invite.t !== lastInviteT && Date.now() - invite.t < INVITE_LIFE) {
       lastInviteT = invite.t;
       toast({
@@ -530,7 +530,7 @@ export function initFriends(api) {
     el.innerHTML = `${avatar(who, info.get(invite.from)?.photo)}
       <div class="fr-inv-txt"><b>${esc(who)} invites you</b><small>${esc(tcText(invite.base, invite.inc))} · ${invite.rated ? "Rated" : "Casual"}</small></div>
       <button type="button" class="fr-play" data-fr="play">Play</button>
-      <button type="button" class="fr-no" data-fr="nope" aria-label="Decline">✕</button>`;
+      <button type="button" class="fr-no" data-fr="nope" aria-label="Decline">×</button>`;
     el.style.zIndex = String(
       (window.__cxZ = Math.max(window.__cxZ || 5000, 5000) + 1),
     );
@@ -583,7 +583,7 @@ export function initFriends(api) {
     return `<div class="fr-card req" data-fr-uid="${esc(o)}">
       ${avatar(name, p.photo)}
       <div class="fr-who"><b class="pf-link" data-profile="${esc(o)}" data-pname="${esc(name)}">${esc(name)}</b><small class="fr-st">wants to be your friend</small></div>
-      <div class="fr-acts"><button type="button" class="fr-yes" data-fr="accept" data-uid="${esc(o)}">Accept</button><button type="button" class="fr-x" data-fr="decline" data-uid="${esc(o)}" aria-label="Decline">✕</button></div>
+      <div class="fr-acts"><button type="button" class="fr-yes" data-fr="accept" data-uid="${esc(o)}">Accept</button><button type="button" class="fr-x" data-fr="decline" data-uid="${esc(o)}" aria-label="Decline">×</button></div>
     </div>`;
   }
   function sentRow(o) {
@@ -639,6 +639,11 @@ export function initFriends(api) {
     </div>`;
   }
   function slotHtml(o, name) {
+    const core = slotCore(o, name);
+    if (!core) return "";
+    return `${core}<button type="button" class="fr-btn rp" data-report="${esc(o)}" data-rname="${esc(name || nameOf(o))}">⚑ Report</button>`;
+  }
+  function slotCore(o, name) {
     if (!api.signedIn() || !started || !uid || o === uid) return "";
     const r = rel(o);
     const n = esc(name || nameOf(o));

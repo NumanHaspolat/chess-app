@@ -26,6 +26,7 @@ export function initChat(api) {
   let badge = null;
   let peek = null;
   let title = null;
+  let rep = null;
   let gid = null;
   let unsub = null;
   let msgs = [];
@@ -67,7 +68,9 @@ export function initChat(api) {
     const x = el("button", "oc-x", "×");
     x.type = "button";
     x.setAttribute("aria-label", "Close chat");
-    head.append(title, x);
+    rep = el("button", "oc-rep", "⚑ Report");
+    rep.type = "button";
+    head.append(title, rep, x);
     list = el("div", "oc-list");
     const quick = el("div", "oc-quick");
     for (const q of QUICK) {
@@ -287,6 +290,10 @@ export function initChat(api) {
       subscribe(id);
     }
     title.textContent = `Chat with ${api.oppName() || "opponent"}`;
+    rep.dataset.report = api.oppUid?.() || "";
+    rep.dataset.rname = api.oppName() || "";
+    rep.dataset.rgame = id;
+    rep.hidden = !rep.dataset.report;
   }
 
   return { sync, open: () => toggle(true) };

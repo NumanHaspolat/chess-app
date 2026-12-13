@@ -14,9 +14,10 @@ import { qrSvg } from "./src/qr.js";
 import { initGames } from "./games.js";
 import { initProfileView } from "./profile-view.js";
 import { initFriends, refreshFriends } from "./friends.js";
+import { initChat } from "./chat.js";
+import { initReport } from "./report.js";
 import { confetti, checkPeak } from "./celebrate.js";
 import { initPublicProfile } from "./public-profile.js";
-import { initChat } from "./chat.js";
 import { toast } from "./src/toast.js";
 import {
   initializeApp,
@@ -856,10 +857,11 @@ function miniCol(label, s, mine) {
       <em class="ol-mini-sep">-</em>
       <span class="ol-mini-badge" title="Blunders"><img src="./assets/badges/blunder.png" alt="Blunder" /><b class="blun">${s.blunder}</b></span>
     </div>
-    <span class="ol-mini-cap">Move quality</span>
+    <span class="ol-mini-cap">move quality</span>
     <div class="ol-mini-bar" title="Good moves ${pos} · Inaccuracies ${s.inaccuracy} · Mistakes ${s.mistake} · Blunders ${s.blunder}">${seg(pos, "g")}${seg(s.inaccuracy, "y")}${seg(s.mistake, "o")}${seg(s.blunder, "r")}</div>
   </div>`;
 }
+const MINI_FAIL = `<div class="ol-mini-load">Could not check this game. <button type="button" class="fr-link" data-ol-retry>Try again</button></div>`;
 async function miniReport() {
   const box = overlay?.querySelector(".ol-mini");
   const d = S.doc;
@@ -905,7 +907,7 @@ async function miniReport() {
         "[mini report] review returned nothing (cancelled or engine failed)",
       );
       box.dataset.id = "";
-      box.innerHTML = `<div class="ol-mini-load">Could not check this game. <button type="button" class="fr-link" data-ol-retry>Try again</button></div>`;
+      box.innerHTML = MINI_FAIL;
       return;
     }
     const nm = (c) => d.players?.[c]?.name || (c === "w" ? "White" : "Black");
@@ -925,10 +927,9 @@ async function miniReport() {
   } catch (e) {
     console.warn("[online] mini report failed", e);
     box.dataset.id = "";
-    box.innerHTML = `<div class="ol-mini-load">Could not check this game. <button type="button" class="fr-link" data-ol-retry>Try again</button></div>`;
+    box.innerHTML = MINI_FAIL;
   }
 }
-
 document.addEventListener("click", (e) => {
   if (e.target.closest?.("[data-ol-retry]")) miniReport();
 });
@@ -1878,7 +1879,8 @@ function renderGame(d) {
     <p class="ol-chips"><span class="ol-chip2">${esc(tcLabel(d.tc))}</span><span class="ol-chip2 cat-${catId(d.tc)}">${tcCategory(d.tc)}</span><span class="ol-chip2 ${gameMode(d) === "Rated" ? "rated" : ""}">${gameMode(d)}</span>${seriesText(d) ? `<span class="ol-chip2 series">Series ${seriesText(d)}</span>` : ""}${S.me ? "" : '<span class="ol-chip2">Spectating</span>'}</p>
     <p class="ol-result">${over ? esc(resultText()) : ""}</p>
     ${actions}
-    ${!over ? '<p class="ol-hint">Premoves work: move while your opponent is thinking (enable in Settings).</p>' : ""}`;
+    ${!over ? '<p class="ol-hint">Premoves work: move while your opponent is thinking (enable in Settings).</p>' : ""}
+    ${S.me && opp?.uid ? `<p class="ol-report"><button type="button" class="rp-link" data-report="${esc(opp.uid)}" data-rname="${esc(opp.name || "")}" data-rgame="${esc(S.id)}">⚑ Report opponent</button></p>` : ""}`;
 }
 
 // ------------------------------------------------------------------ events
@@ -2518,24 +2520,35 @@ export function initOnline(c) {
           .querySelector('#profile .profile-tab[data-tab="friends"]')
           ?.click(),
     });
-    try {
-      chatApi = initChat({
-        getDb: () => db,
-        getUid: () => uid,
-        gameId: () => S.id,
-        active: () =>
-          pageOpen &&
-          !!S.me &&
-          !!S.id &&
-          (S.phase === "playing" || S.phase === "over"),
-        oppName: () => S.doc?.players?.[other(S.me)]?.name || "opponent",
-        myName: () => S.doc?.players?.[S.me]?.name || "Player",
-      });
-    } catch (e) {
-      console.warn("[chat] init failed", e);
-    }
   } catch (e) {
     console.warn("[friends] init failed", e);
+  }
+  try {
+    chatApi = initChat({
+      getDb: () => db,
+      getUid: () => uid,
+      gameId: () => S.id,
+      active: () =>
+        pageOpen &&
+        !!S.me &&
+        !!S.id &&
+        (S.phase === "playing" || S.phase === "over"),
+      oppName: () => S.doc?.players?.[other(S.me)]?.name || "opponent",
+      oppUid: () => S.doc?.players?.[other(S.me)]?.uid || "",
+      myName: () => S.doc?.players?.[S.me]?.name || "Player",
+    });
+  } catch (e) {
+    console.warn("[chat] init failed", e);
+  }
+  try {
+    initReport({
+      getDb: () => db,
+      ready,
+      signedIn: () => !!realUser(),
+      myName: () => readName().name,
+    });
+  } catch (e) {
+    console.warn("[report] init failed", e);
   }
   // profile hero: show the account photo (Google) instead of the level glyph
   try {

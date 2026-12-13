@@ -1282,6 +1282,15 @@
         <button class="profile-tab" data-tab="friends" role="tab">
           Friends <span class="fr-badge" data-fr-dot hidden></span>
         </button>
+        <button
+          class="profile-tab"
+          data-tab="admin"
+          data-admin-tab
+          role="tab"
+          hidden
+        >
+          Admin
+        </button>
         <button class="profile-tab" data-tab="settings" role="tab">
           Settings
         </button>
@@ -1430,6 +1439,10 @@
       <!-- FRIENDS -->
       <div class="profile-pane" data-pane="friends" hidden>
         <div id="friends-root"></div>
+      </div>
+
+      <div class="profile-pane" data-pane="admin" hidden>
+        <div id="admin-root"></div>
       </div>
 
       <!-- ACHIEVEMENTS -->

@@ -12959,3 +12959,40 @@ html.pf-lock body {
 #profile #admin-root .rp-mod {
   margin-top: 10px;
 }
+
+@media (max-width: 520px) {
+  .pf-head .fr-row {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+    width: 100%;
+    margin-top: 12px;
+  }
+  .pf-head .fr-row .fr-pill,
+  .pf-head .fr-row .fr-btn,
+  .pf-head .fr-row .fr-btn + .fr-btn {
+    width: 100%;
+    margin: 0;
+    box-sizing: border-box;
+    justify-content: center;
+    border-radius: 12px;
+    height: 38px;
+    min-height: 38px;
+  }
+  .pf-head .fr-row .fr-pill {
+    height: 32px;
+    min-height: 32px;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    justify-content: flex-start;
+  }
+  .pf-head .fr-row .fr-btn.rp {
+    opacity: 0.8;
+  }
+}
+@media (max-width: 520px) {
+  .pf-head .fr-row {
+    gap: 12px;
+  }
+}

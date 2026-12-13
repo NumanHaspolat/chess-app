@@ -12889,3 +12889,16 @@ html.pf-lock body {
   font-size: 0.75rem;
   text-transform: uppercase;
 }
+
+#profile #admin-root {
+  width: 78%;
+  max-width: 78%;
+  margin: 0 auto;
+}
+@media (max-width: 700px) {
+  #profile #admin-root {
+    width: calc(100% - 32px);
+    max-width: none;
+    margin: 0 16px;
+  }
+}

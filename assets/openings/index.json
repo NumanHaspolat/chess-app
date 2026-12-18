@@ -8,5 +8,10 @@
   "queens-gambit.json",
   "ruy-lopez.json",
   "scotch-game.json",
-  "sicilian-defense.json"
+  "sicilian-defense.json",
+  "scandinavian-defense.json",
+  "pirc-defense.json",
+  "dutch-defense.json",
+  "kings-gambit.json",
+  "vienna-game.json"
 ]

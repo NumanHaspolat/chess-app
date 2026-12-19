@@ -13,5 +13,11 @@
   "pirc-defense.json",
   "dutch-defense.json",
   "kings-gambit.json",
-  "vienna-game.json"
+  "vienna-game.json",
+  "petrov-defense.json",
+  "slav-defense.json",
+  "catalan-opening.json",
+  "alekhine-defense.json",
+  "evans-gambit.json",
+  "alien-gambit.json"
 ]

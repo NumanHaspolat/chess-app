@@ -6368,15 +6368,13 @@ repNextEl?.addEventListener("click", (e) => {
   updateRepertoirePage();
 });
 
-pgnFileEl?.addEventListener("change", async () => {
-  const file = pgnFileEl.files[0];
-  pgnFileEl.value = "";
-  if (!file) return;
-
-  const defaultName =
-    file.name.replace(/\.[^.]+$/, "").slice(0, 60) || "Repertoire";
-  const rep = new Repertoire({ color: "w", name: defaultName });
-  const result = importPgn(await file.text(), Chess, rep);
+// Imports PGN text as a new repertoire. A [Color "black"] header makes it a
+// Black repertoire. Returns true when something was imported.
+function importRepText(text, defaultName, { ask = true } = {}) {
+  const headers = splitGames(text)[0]?.headers ?? {};
+  const color = /^b/i.test(headers.Color || "") ? "b" : "w";
+  const rep = new Repertoire({ color, name: defaultName });
+  const result = importPgn(text, Chess, rep);
 
   if (result.games === 0 || rep.stats().moves === 0) {
     setNotice(
@@ -6386,32 +6384,107 @@ pgnFileEl?.addEventListener("change", async () => {
       true,
     );
     update();
-    return;
+    return false;
   }
 
-  const name = prompt("Name this repertoire", defaultName);
-  if (name === null) {
-    setNotice("Import cancelled.");
-    update();
-    return;
+  let name = defaultName;
+  if (ask) {
+    const answer = prompt("Name this repertoire", defaultName);
+    if (answer === null) {
+      setNotice("Import cancelled.");
+      update();
+      return false;
+    }
+    name = answer.trim().slice(0, 60) || defaultName;
   }
-  rep.name = name.trim().slice(0, 60) || defaultName;
+  rep.name = name;
 
   endDrill();
   endEditor();
   library.add(rep);
   orientation = rep.color;
 
-  let text = `Imported "${rep.name}": ${result.games} game${result.games === 1 ? "" : "s"}, ${rep.stats().moves} moves.`;
+  let msg = `Imported "${rep.name}": ${result.games} game${result.games === 1 ? "" : "s"}, ${rep.stats().moves} moves.`;
   if (result.errors.length) {
     const e = result.errors[0];
-    text +=
+    msg +=
       ` ${result.errors.length} problem${result.errors.length === 1 ? "" : "s"}` +
       ` (game ${e.game}: ${e.message}).`;
   }
-  setNotice(text, result.errors.length > 0);
+  setNotice(msg, result.errors.length > 0);
   persist();
   update();
+  return true;
+}
+
+pgnFileEl?.addEventListener("change", async () => {
+  const file = pgnFileEl.files[0];
+  pgnFileEl.value = "";
+  if (!file) return;
+  const defaultName =
+    file.name.replace(/\.[^.]+$/, "").slice(0, 60) || "Repertoire";
+  importRepText(await file.text(), defaultName);
+});
+
+// ---- Ready-made repertoires (assets/repertoires/index.json) ----
+const presetsBtnEl = document.getElementById("btn-rep-presets");
+const presetsBoxEl = document.getElementById("rep-presets");
+let presetList = null;
+
+function renderPresets() {
+  if (!presetsBoxEl || !presetList) return;
+  presetsBoxEl.innerHTML = "";
+  let lastGroup = "";
+  for (const p of presetList) {
+    if (p.group !== lastGroup) {
+      lastGroup = p.group;
+      const h = document.createElement("h4");
+      h.textContent = p.group === "complete" ? "Complete" : "Single openings";
+      presetsBoxEl.appendChild(h);
+    }
+    const added = library.items.some((r) => r.name === p.name);
+    const card = document.createElement("div");
+    card.className = "rep-preset";
+    card.innerHTML =
+      `<span class="rep-preset-dot ${p.color}"></span>` +
+      `<div class="rep-preset-text"><strong></strong><small></small></div>` +
+      `<button type="button"></button>`;
+    card.querySelector("strong").textContent = p.name;
+    card.querySelector("small").textContent = `${p.moves} moves – ${p.desc}`;
+    const btn = card.querySelector("button");
+    btn.textContent = added ? "Added" : "Add";
+    btn.disabled = added;
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      btn.textContent = "…";
+      try {
+        const res = await fetch(`./assets/repertoires/${p.file}`);
+        if (!res.ok) throw new Error(res.status);
+        importRepText(await res.text(), p.name, { ask: false });
+      } catch {
+        setNotice("Could not load that repertoire.", true);
+        update();
+      }
+      renderPresets();
+    });
+    presetsBoxEl.appendChild(card);
+  }
+}
+
+presetsBtnEl?.addEventListener("click", async () => {
+  if (!presetsBoxEl) return;
+  presetsBoxEl.hidden = !presetsBoxEl.hidden;
+  if (presetsBoxEl.hidden) return;
+  if (!presetList) {
+    try {
+      const res = await fetch("./assets/repertoires/index.json");
+      presetList = await res.json();
+    } catch {
+      presetsBoxEl.textContent = "Could not load the list.";
+      return;
+    }
+  }
+  renderPresets();
 });
 
 // ---------------------------------------------------------------------------

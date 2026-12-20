@@ -13007,3 +13007,65 @@ html.pf-lock body {
   top: auto !important;
   margin: 0 !important;
 }
+
+.rep-presets {
+  margin-top: 10px;
+  max-height: 340px;
+  overflow-y: auto;
+  display: grid;
+  gap: 6px;
+}
+.rep-presets h4 {
+  margin: 8px 0 2px;
+  font-size: 0.8rem;
+  color: var(--accent);
+}
+.rep-preset {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+}
+.rep-preset-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.rep-preset-text strong {
+  font-size: 0.85rem;
+}
+.rep-preset-text small {
+  color: var(--text-muted);
+  font-size: 0.7rem;
+}
+.rep-preset-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid var(--panel-border);
+  flex: none;
+}
+.rep-preset-dot.white {
+  background: #f2f2f2;
+}
+.rep-preset-dot.black {
+  background: #151515;
+}
+.rep-preset button {
+  flex: none;
+  padding: 6px 12px;
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  background: var(--control);
+  color: var(--text);
+  font-family: var(--font-pixel);
+  cursor: pointer;
+}
+.rep-preset button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

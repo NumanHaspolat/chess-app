@@ -1,0 +1,38 @@
+[
+  {
+    "id": "white-1d4-complete-repertoire",
+    "file": "white-1d4-complete-repertoire.pgn",
+    "name": "1.d4 – Complete Repertoire",
+    "color": "white",
+    "desc": "Queen's Gambit, Catalan and London as White with Black's main defences",
+    "moves": 1455,
+    "group": "complete"
+  },
+  {
+    "id": "white-1e4-complete-repertoire",
+    "file": "white-1e4-complete-repertoire.pgn",
+    "name": "1.e4 – Complete Repertoire",
+    "color": "white",
+    "desc": "Every 1.e4 opening in the library as White, with all of Black's replies",
+    "moves": 3635,
+    "group": "complete"
+  },
+  {
+    "id": "black-vs-1d4-complete-repertoire",
+    "file": "black-vs-1d4-complete-repertoire.pgn",
+    "name": "Black vs 1.d4 – Complete Repertoire",
+    "color": "black",
+    "desc": "Black's defences to 1.d4",
+    "moves": 1455,
+    "group": "complete"
+  },
+  {
+    "id": "black-vs-1e4-complete-repertoire",
+    "file": "black-vs-1e4-complete-repertoire.pgn",
+    "name": "Black vs 1.e4 – Complete Repertoire",
+    "color": "black",
+    "desc": "Black's replies to 1.e4 with White's main attempts",
+    "moves": 3635,
+    "group": "complete"
+  }
+]
